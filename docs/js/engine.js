@@ -29,6 +29,14 @@ export function coloursIn(text) {
 }
 
 // ---------- what an item is ----------
+/** The everyday name for a garment, so "Straight-leg trousers" and "Suit trousers" are both just trousers. */
+const NOUNS = [
+  ["hoodie|hooded sweatshirt", "hoodie"], ["t-shirt|tee|tshirt", "T-shirt"], ["polo", "polo"], ["henley", "henley"], ["sweatshirt", "sweatshirt"], ["sweater|jumper|pullover|cardigan", "knit"], ["tank", "tank top"], ["blouse", "blouse"],
+  ["jeans", "jeans"], ["shorts", "shorts"], ["joggers|jogger|sweatpants|trackpants|track pants", "joggers"], ["cargo|cargos", "cargos"], ["skirt", "skirt"], ["leggings", "leggings"], ["chinos|trousers|slacks|pants", "trousers"],
+  ["overshirt", "overshirt"], ["waistcoat|vest|gilet", "waistcoat"], ["puffer", "puffer"], ["suit|tuxedo|blazer", "suit jacket"], ["overcoat|trench|coat|parka", "coat"], ["jacket", "jacket"],
+  ["slide|slides|sandals|flip flops|flip-flops|slippers|chappal|chappals", "sandals"], ["sneakers|sneaker|trainers", "sneakers"], ["boots|boot", "boots"], ["loafers|loafer", "loafers"], ["dress shoes|oxford|oxfords|derby|brogues|lace-up", "dress shoes"], ["shirt|button-up|button-down", "shirt"],
+];
+const nounOf = (i) => { const t = `${i.type ?? ""}`; return (NOUNS.find(([w]) => has(t, w)) ?? NOUNS.find(([w]) => has(`${i.title ?? ""}`, w)))?.[1] ?? (t.trim().toLowerCase() || "piece"); };
 /** Reads one catalogue item (or a product being considered) into plain facts the rules can use. */
 export function read(i) {
   const type = `${i.type ?? ""} ${i.title ?? ""}`, all = `${type} ${i.pattern ?? ""} ${i.fabric ?? ""} ${(i.tags ?? []).join(" ")}`;
@@ -62,8 +70,11 @@ export function read(i) {
   const kind = slot !== "extra" ? null
     : has(type, "belt") ? "belt" : has(type, "smartwatch|watch|wristwatch") ? "watch" : has(type, "bow tie|tie|necktie") ? "tie" : has(type, "sunglasses") ? "sunglasses" : has(type, "glasses|eyeglasses|spectacles") ? "glasses"
     : has(type, "bag|backpack|tote|clutch|purse|handbag|sling") ? "bag" : has(type, "necklace|chain|ring|bracelet|earrings|jewellery|bangles|pendant") ? "jewellery" : has(type, "cap|hat|beanie") ? "hat" : has(type, "scarf|stole|dupatta|muffler") ? "scarf" : "other";
+  // Two pieces with the same `twin` look the same when worn: the same plain white tee photographed four times is one tee.
+  const noun = nounOf(i), sleeves = has(type, "sleeveless|tank") ? "none" : has(type, "short-sleeve|short-sleeved|short sleeve|half-sleeve") || noun === "T-shirt" ? "short" : "";
+  const twin = !cols.length ? `${i.id}` : [slot, noun, sleeves, cols.map((c) => c.name).join("+"), plain ? "" : `${i.pattern}`.toLowerCase(), loud ? `${i.title}`.toLowerCase() : ""].join("/");
   return {
-    id: i.id, item: i, slot, ethnic, formal, cols, main: cols[0] ?? { name: "", hue: null, light: 50 }, busy: plain ? 0 : loud ? 2 : 1, kind,
+    id: i.id, item: i, noun, sleeves, twin, slot, ethnic, formal, cols, main: cols[0] ?? { name: "", hue: null, light: 50 }, busy: plain ? 0 : loud ? 2 : 1, kind,
     warm: has(all, "puffer|down|wool|woollen|parka|overcoat|fleece|thermal|quilted|sherpa") ? 3 : has(all, "hoodie|hooded|sweater|jumper|sweatshirt|jacket|blazer|leather|corduroy|flannel|knit") ? 2 : has(all, "shorts|sleeveless|short-sleeve|short-sleeved|linen|tank|slides|sandals|half-sleeve") ? 0 : 1,
     sleeveless: has(type, "sleeveless|tank|waistcoat"), vest: i._vest === true, hooded: has(type, "hoodie|hooded"), open: has(type, "slide|slides|sandals|flip flops|flip-flops|slippers"), short: has(type, "shorts"),
     suit: has(type, "suit|tuxedo"), season: i.season ?? [], occasion: i.occasion ?? [], festive: ethnic || has(all, "festive|embroidered|silk|sequin|velvet"),
@@ -101,6 +112,7 @@ function clash(p) {
   if (layer?.hooded && top?.hooded) return "two hoods";
   if (layer?.suit && (top?.hooded || top?.sleeveless || bottom?.short)) return "a suit jacket with sportswear";
   if (layer?.vest && !layer.ethnic && (top?.sleeveless || top?.formal < 2.5)) return "a waistcoat needs a shirt";
+  if ((layer?.suit || (layer?.vest && !layer.ethnic)) && top && (top.busy === 2 || (top.noun === "shirt" && top.sleeves === "short"))) return "tailoring over a printed or short-sleeved shirt";
   if (layer && layer.warm === 3 && (bottom?.short || shoes?.open)) return "winter coat with summer pieces";
   if (layer && top?.sleeveless && top.hooded) return "a sleeveless hoodie under a jacket";
   if (top?.ethnic && layer && !layer.ethnic) return "a western jacket over ethnic wear";
@@ -151,7 +163,7 @@ export function score(p) {
 }
 
 export const keyOf = (ids) => [...ids].sort().join("|");
-export const GOOD = 70;       // below this, two people would probably disagree about the outfit
+export const GOOD = 75;       // below this, two people would probably disagree about the outfit
 
 /** Builds every wearable combination from a list of items. With `must`, only those that use that item. */
 export function combine(items, { must = null, min = GOOD } = {}) {
@@ -184,6 +196,23 @@ export function combine(items, { must = null, min = GOOD } = {}) {
   return out.sort((a, b) => b.score - a.score || (a.key < b.key ? -1 : 1));
 }
 
+/** What makes two outfits the same to the eye: the same top with the same bottom. Other shoes or a jacket don't make it new. */
+export const lookOf = (parts) => parts.filter((x) => ["top", "bottom", "whole"].includes(x.slot)).map((x) => x.twin).sort().join(" & ");
+
+/** Every look once, in its best version. Versions about as good take turns, so all the shoes and jackets get worn. */
+export function looks(combos, prefer = new Set()) {
+  const groups = new Map(), used = new Map(), out = [], turn = (x) => (x ? used.get(x.twin) ?? 0 : 0);
+  for (const c of combos) { const k = lookOf(c.parts); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c); }
+  for (const list of groups.values()) {
+    const top = Math.max(...list.map((c) => c.score)), of = (c, s) => c.parts.find((x) => x.slot === s);
+    const rate = (c) => c.score - turn(of(c, "shoes")) * 2 - turn(of(c, "layer")) * 2;
+    const best = list.find((c) => prefer.has(c.key)) ?? list.filter((c) => c.score >= top - 8).reduce((a, b) => (rate(b) > rate(a) ? b : a));
+    for (const s of ["shoes", "layer"]) { const x = of(best, s); if (x) used.set(x.twin, turn(x) + 1); }
+    out.push(best);
+  }
+  return out.sort((a, b) => b.score - a.score || (a.key < b.key ? -1 : 1));
+}
+
 /** Adds up to two finishing touches the person already owns. They never change which combination it is. */
 export function finish(combo, items) {
   const extras = items.map(read).filter((x) => x.slot === "extra"), leather = combo.parts.find((x) => x.slot === "shoes")?.main.name, picks = [];
@@ -210,11 +239,11 @@ export function spread(combos, count, { liked = [], disliked = [] } = {}) {
   while (out.length < count && left.length) {
     let best = 0, top = -1e9;
     for (let i = 0; i < left.length; i++) {
-      const v = base.get(left[i]) - left[i].ids.reduce((a, id) => a + (used.get(id) ?? 0) * 6, 0);
+      const v = base.get(left[i]) - left[i].parts.reduce((a, x) => a + (used.get(x.twin) ?? 0) * 6, 0);
       if (v > top) { top = v; best = i; }
     }
     const [c] = left.splice(best, 1);
-    c.ids.forEach((id) => used.set(id, (used.get(id) ?? 0) + 1));
+    c.parts.forEach((x) => used.set(x.twin, (used.get(x.twin) ?? 0) + 1));
     out.push(c);
   }
   return out;
@@ -232,8 +261,8 @@ const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;
 /** A short name when nobody has written a better one yet. */
 export function nameOf(c) {
   const top = c.parts.find((x) => x.slot === "top" || x.slot === "whole"), low = c.parts.find((x) => x.slot === "bottom");
-  const feel = c.formal >= 4 ? "Formal" : c.formal >= 3.2 ? "Smart" : c.formal >= 2.4 ? "Easy" : "Relaxed";
-  return `${feel} ${[top?.main.name, low?.main.name].filter(Boolean).filter((x, n, l) => l.indexOf(x) === n).join(" and ")}`.trim();
+  const say = (x) => `${x.main.name} ${x.busy < 2 ? "" : has(`${x.item.pattern} ${x.item.type}`, "graphic|logo") ? "graphic " : "printed "}${x.noun}`.trim();
+  return cap([top, low].filter(Boolean).map(say).join(" with ")).slice(0, 80);
 }
 
 // ---------- buying something new ----------
@@ -242,11 +271,11 @@ export function worth(items, piece, min = 74) {
   const it = { ...piece, id: piece.id ?? "new" }, me = read(it);
   if (me.slot === "extra") {
     // An accessory finishes outfits rather than making new ones.
-    const base = combine(items, { min: 78 }).slice(0, 600).filter((c) => finish(c, [it]).length);
+    const base = looks(combine(items, { min: 78 })).filter((c) => finish(c, [it]).length);
     return { combos: base.map((c) => ({ ...c, ids: [...c.ids, it.id], parts: [...c.parts, me], key: keyOf([...c.ids, it.id]) })), goesWith: [...new Set(base.flatMap((c) => c.ids))], accessory: true, me };
   }
-  const combos = combine([...items, it], { must: it.id, min });
-  return { combos, goesWith: [...new Set(combos.flatMap((c) => c.ids))].filter((x) => x !== it.id), accessory: false, me };
+  const all = combine([...items, it], { must: it.id, min });
+  return { combos: looks(all), goesWith: [...new Set(all.flatMap((c) => c.ids))].filter((x) => x !== it.id), accessory: false, me };
 }
 
 /** Clothes already owned that do much the same job. */

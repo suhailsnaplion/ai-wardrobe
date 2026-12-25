@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { colourMatch, coloursIn, combine, describe, finish, priority, read, similar, spread, verdict, worth } from "../docs/js/engine.js";
+import { colourMatch, coloursIn, combine, describe, finish, lookOf, looks, nameOf, priority, read, similar, spread, verdict, worth } from "../docs/js/engine.js";
 
 let n = 0;
 const it = (category: string, type: string, colour: string, over = {}) => ({ id: `i${++n}`, category, type, title: `${colour} ${type}`, colour, pattern: "Plain", fabric: "", season: [], occasion: [], tags: [], ...over });
@@ -59,4 +59,19 @@ Deno.test("buying advice follows the wardrobe", () => {
   assertEquals(verdict([shirts[0]], it(T, "Shirt", "navy")).call, "skip");       // nothing to wear it with
   assert(worth(few, it(A, "Belt", "brown")).accessory && worth(few, it(A, "Belt", "brown")).goesWith.length > 3);
   assert(priority(few, trousers).priority > priority(twins, it(T, "Button-up shirt", "blue")).priority);
+});
+
+Deno.test("an outfit is never repeated, however often its clothes were photographed", () => {
+  const tees = ["Crew-neck T-shirt", "Short-sleeve T-shirt", "T-shirt"].map((t) => it(T, t, "white")), pants = ["Trousers", "Straight-leg trousers", "Suit trousers"].map((t) => it(B, t, "black"));
+  const shirts = ["navy", "maroon", "light blue"].map((c) => it(T, "Long-sleeve button-up shirt", c)), rest = [it(B, "Jeans", "blue"), ...["white", "black"].map((c) => it(S, "Low-top sneakers", c)), it(S, "Loafers", "brown"), it(J, "Bomber jacket", "olive"), it(J, "Denim jacket", "blue")];
+  const every = combine([...tees, ...pants, ...shirts, ...rest]), once = looks(every);
+  assertEquals(new Set(tees.map((x) => read(x).twin)).size, 1);
+  assertEquals(new Set(pants.map((x) => read(x).twin)).size, 1);
+  assert(read(shirts[0]).twin !== read(shirts[1]).twin && read(pants[0]).twin !== read(rest[0]).twin);
+  assertEquals(new Set(once.map((c: any) => lookOf(c.parts))).size, once.length);
+  assert(once.length <= 4 * 2 && every.length > once.length * 5);               // 4 different tops, 2 different bottoms
+  assertEquals(new Set(once.map(nameOf)).size, once.length);                    // and no two carry the same name
+  assert(new Set(once.map((c: any) => c.parts.find((p: any) => p.slot === "shoes").twin)).size >= 2);
+  const liked = every.find((c: any) => !once.includes(c)) as any;
+  assert(looks(every, new Set([liked.key])).some((c: any) => c.key === liked.key));
 });

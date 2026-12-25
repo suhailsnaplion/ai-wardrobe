@@ -8,7 +8,7 @@ const json = (d: unknown, status = 200, h: Record<string, string> = {}) => new R
 });
 const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 const ident = (s: string) => { if (!/^[a-z_]+$/.test(s)) throw new Error("bad name " + s); return `"${s}"`; };
-export type Fake = { requests: any[]; answer: (body: any) => unknown };
+export type Fake = { requests: any[]; keys: string[]; answer: (body: any) => unknown };
 
 export async function startStack(port: number) {
   const db = new PGlite();
@@ -185,13 +185,14 @@ export async function startStack(port: number) {
   }
   (Deno as any).serve = realServe;
 
-  const ai: Fake = { requests: [], answer: () => ({}) };
+  const ai: Fake = { requests: [], keys: [], answer: () => ({}) };
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (input: any, init?: any) => {
     const to = String(input?.url ?? input);
     if (!to.startsWith("https://api.openai.com/")) return realFetch(input, init);
     const body = JSON.parse(init.body);
     ai.requests.push(body);
+    ai.keys.push(init.headers.Authorization);
     const a = await ai.answer(body);
     if (a instanceof Response) return a;
     if (to.endsWith("/images/edits")) return Response.json({ usage: { input_tokens: 2000, output_tokens: 1600 }, data: [{ b64_json: a }] });

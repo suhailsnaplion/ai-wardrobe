@@ -162,7 +162,16 @@ test("an outfit is pictured once, only for its owner, and again after a swap", a
   assert(!r.prompt.includes("cm tall"));
   assertEquals((await u.sb.from("profiles").update({ gender: "Woman", height_cm: 165, build: "Curvy" }).eq("id", u.id)).error, null);
   assert((await u.sb.from("profiles").update({ height_cm: 900 }).eq("id", u.id)).error);
+  assertEquals(s.ai.keys.at(-1), "Bearer test");                    // one key does everything by default
+  Deno.env.set("OPENAI_IMAGE_API_KEY", "pictures");
   await ask({ again: true });
+  assertEquals(s.ai.keys.at(-1), "Bearer pictures");
+  s.ai.answer = () => outfits([4, 5, 6]);
+  await u.call("suggest", { kind: "occasion", request: "Lunch", days });
+  assertEquals(s.ai.keys.at(-1), "Bearer test");                    // everything else keeps the main key
+  Deno.env.delete("OPENAI_IMAGE_API_KEY");
+  s.ai.answer = () => btoa("picture");
+  s.ai.requests.pop();
   assert(s.ai.requests.at(-1).prompt.includes("- About 165 cm tall, with a curvy build."));
   await u.sb.from("outfits").update({ item_ids: [ids[3], ids[1], ids[2]] }).eq("id", o.id);
   await ask();

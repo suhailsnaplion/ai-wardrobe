@@ -35,6 +35,7 @@ Optional secrets, next to the OpenAI key:
 | Name | Default | What it does |
 |---|---|---|
 | `OPENAI_MODEL` | `gpt-6.1-terra` | Reads photos and picks outfits |
+| `OPENAI_IMAGE_API_KEY` | the main key | A separate OpenAI key, used only for pictures on a model |
 | `OPENAI_IMAGE_MODEL` | `gpt-image-2.6-sunburst` | Makes the pictures on a model |
 | `OPENAI_IMAGE_QUALITY` | `medium` | `low` is cheaper, `high` is sharper and dearer |
 | `SITE_ORIGIN` | any site | Limits which site can call the functions, e.g. `https://you.github.io` |

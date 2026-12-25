@@ -73,7 +73,8 @@ type Content = { type: "input_text"; text: string } | { type: "input_image"; ima
 /** Sends one request to OpenAI. Messages shown to users never name the provider; the logs do. */
 // deno-lint-ignore no-explicit-any
 export async function callOpenAI(path: string, body: unknown, timeout: number): Promise<any> {
-  const key = Deno.env.get("OPENAI_API_KEY");
+  // Pictures can be paid for by a different OpenAI account from everything else.
+  const key = (path.startsWith("images/") && Deno.env.get("OPENAI_IMAGE_API_KEY")) || Deno.env.get("OPENAI_API_KEY");
   if (!key) throw new Problem("Our styling system isn't set up yet.", 503);
   let res: Response;
   // deno-lint-ignore no-explicit-any

@@ -1,6 +1,6 @@
-import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261225o";
-import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225o";
-import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225o";
+import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261225p";
+import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225p";
+import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225p";
 
 Object.assign(views, styleViews);
 const $ = (q) => document.querySelector(q);
@@ -507,6 +507,17 @@ document.addEventListener("submit", async (e) => {
 document.addEventListener("change", (e) => {
   if (e.target.id === "files" && e.target.files.length) upload([...e.target.files]);
   attempt(() => style.changed(e));
+});
+// Photos can be dropped on the upload panel. A near miss does nothing, instead of the browser opening the photo.
+for (const type of ["dragover", "dragleave", "drop"]) document.addEventListener(type, (e) => {
+  const panel = $(".uploader");
+  if (!panel || !e.dataTransfer?.types.includes("Files")) return;
+  e.preventDefault();
+  const over = panel.contains(e.target);
+  panel.classList.toggle("over", type === "dragover" && over);
+  if (type !== "drop" || !over || S.uploading) return;
+  const files = [...e.dataTransfer.files].filter((f) => /^image\/(jpeg|png|webp)$/.test(f.type));
+  if (files.length) upload(files); else toast("Please drop JPG, PNG or WebP photos.");
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "wardrobe-search") { S.search = e.target.value; render(); }

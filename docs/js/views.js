@@ -1,7 +1,7 @@
 // The screens. Each returns HTML; every piece of user or AI text goes through esc().
-import { shopLink } from "./api.js?v=20261225o";
-import { LEAST, read, stock as counted } from "./engine.js?v=20261225o";
-import { arrange } from "./garments.js?v=20261225o";
+import { shopLink } from "./api.js?v=20261225p";
+import { LEAST, read, stock as counted } from "./engine.js?v=20261225p";
+import { arrange } from "./garments.js?v=20261225p";
 
 export const CATS = ["Shirts and Tops", "Bottoms", "Jackets", "Shoes", "Accessories", "Ethnic Wear", "Other"];
 export const SEASONS = ["Summer", "Monsoon", "Autumn", "Winter", "Spring"];
@@ -166,7 +166,7 @@ export const views = {
     const content = [
       () => `<h1>Let's get to know you.</h1><p class="lead">A few details help us make recommendations that feel like you.</p>${profileFields(S)}`,
       () => `<h1>What's your vibe?</h1><p class="lead">Choose a few colours and style directions you naturally gravitate towards.</p>${prefs(P)}`,
-      () => `<h1>Drop your wardrobe.</h1><p class="lead">Start with ${TARGET} photos of yourself in ${TARGET} different outfits. That can be all we need to begin styling you.</p><div class="card"><div class="row"><strong>${n} of ${TARGET} photos added</strong><span class="muted">${Math.min(100, n * 100 / TARGET)}%</span></div><div class="progress"><span style="width:${Math.min(100, n * 100 / TARGET)}%"></span></div>${uploader(S)}${photoTiles(S)}</div>`,
+      () => `<h1>Drop your wardrobe.</h1><p class="lead">Start with ${TARGET} photos of yourself in ${TARGET} different outfits. That can be all we need to begin styling you.</p><div><div class="row"><strong>${n} of ${TARGET} photos added</strong><span class="muted">${Math.min(100, n * 100 / TARGET)}%</span></div><div class="progress"><span style="width:${Math.min(100, n * 100 / TARGET)}%"></span></div>${uploader(S)}${photoTiles(S)}</div>`,
     ][S.step - 1]();
     const later = S.step === 3 && n > 0 && n < TARGET ? `<button class="small-link" data-action="next">Add the rest later</button>` : "";
     return `<div class="eyebrow">Your style journey · Step ${S.step} of 4</div><div class="progress"><span style="width:${S.step * 25}%"></span></div>${content}${err(S)}<div class="row" style="margin-top:25px"><button class="btn light" data-action="back" ${S.step === 1 ? "disabled" : ""}>Back</button><div>${later} <button class="btn primary" data-action="next" ${S.step === 3 && n < TARGET ? "disabled" : ""}>Continue →</button></div></div>`;
@@ -212,7 +212,7 @@ ${more.length ? `<div class="section-heading"><div><h2>More ways to wear it</h2>
     return `<div class="eyebrow">${first.kind === "plan" ? "Your style plan" : "Your occasion edit"}</div><h1>${list.length} ${list.length === 1 ? "way" : "ways"} to wear it.</h1><p class="lead">${first.request ? `For: “${esc(first.request)}” ` : ""}Every suggestion uses pieces from your closet.</p>${S.note ? `<p class="flag">${esc(S.note)}</p>` : ""}<div class="three-col">${list.map((o, i) => outfit(S, o, `${i + 1} / ${list.length}`)).join("")}</div>`;
   },
 
-  add: (S) => `<div class="eyebrow">Add a piece</div><h1>Make room for something new.</h1><p class="lead">Upload photos of yourself in your outfits, or of single items. We'll add each piece to your catalogue.</p>${uploader(S)}${err(S)}${questions(S)}${photoTiles(S)}${plenty(S) ? "" : minimum(S, false)}`,
+  add: (S) => `<div class="eyebrow">Add a piece</div><h1>Make room for something new.</h1>${uploader(S)}${err(S)}${questions(S)}${photoTiles(S)}${plenty(S) ? "" : minimum(S, false)}`,
 
   saved: (S) => {
     const s = S.outfits.filter((o) => o.saved);
@@ -230,12 +230,12 @@ const prefs = (P) => `<h3 style="margin-top:20px">Colours</h3><div class="chips"
 
 // What our system finds in the sample photo: a name and where it is in the picture (x, y, width, height).
 const SAMPLE = [["Blazer", 0, 84, 196, 250], ["Shirt", 52, 90, 62, 84], ["Trousers", 40, 268, 140, 312], ["Shoes", 70, 520, 92, 110], ["Belt", 66, 256, 74, 34], ["Watch", 138, 250, 34, 34]];
-/** Shows, before anything is uploaded, that one photo of a whole outfit is enough. */
-const guide = () => `<section class="guide" aria-label="What you can upload"><div class="guide-head"><h2>Just wear it. One photo catches the whole outfit.</h2><p class="muted">You don't need to photograph every item separately. Upload a photo of yourself in an outfit and we'll find each piece for you.</p><label for="files" class="btn primary guide-go">Choose photos →</label></div>
-<div class="guide-grid"><article class="sample main"><div class="sample-photo"><span class="sample-tag">Sample</span><img src="img/style-man.webp" width="218" height="630" alt="Sample photo: a man standing in a full outfit, from head to shoes"></div><div class="sample-found"><span class="tag">EASIEST</span><h3>You, wearing an outfit</h3><p class="muted">1 photo → ${SAMPLE.length} pieces found automatically</p><ul>${SAMPLE.map(([name, ...box]) => `<li><svg viewBox="${box.join(" ")}" aria-hidden="true"><image href="img/style-man.webp" width="218" height="630"/></svg><span>${name}</span></li>`).join("")}</ul></div></article>
-<article class="sample"><div class="sample-photo"><span class="sample-tag">Sample</span><img src="img/style-tee.webp" width="371" height="536" alt="Sample photo: one black T-shirt on a hanger"></div><div class="sample-found"><span class="tag">ALSO FINE</span><h3>A single item</h3><p class="muted">1 photo → 1 piece. Handy for something you're not wearing in any photo.</p></div></article></div>
-<p class="guide-tips"><span>✓ Old photos from your gallery work</span><span>✓ Show head to shoes, in good light</span><span>✓ Someone else in the photo? We'll ask which one is you</span></p></section>`;
-const uploader = (S) => `${guide()}<div class="upload-zone"><div class="upload-icon" aria-hidden="true">＋</div><h3><label for="files" style="font-size:17px;margin:0">Choose your photos</label></h3><p class="muted">Full outfits or single items, from your gallery or camera. You can pick several at once.</p><input type="file" id="files" accept="image/jpeg,image/png,image/webp" multiple ${S.uploading ? "disabled" : ""}><p class="muted">${S.uploading ? busy(`Uploading ${S.uploading}`) : "JPG, PNG or WebP. Your photos are stored privately, and our system reads them to describe your clothes."}</p></div>`;
+/** The one place photos are added: a single button on the left, and what a good photo looks like on the right. */
+const uploader = (S) => `<section class="uploader" aria-label="Add photos"><div class="up-main"><h2>One photo. <br>Your whole outfit.</h2><p>Upload a photo of yourself wearing your clothes. We'll find each piece, so there's no need to photograph them one by one.</p>
+<input type="file" id="files" accept="image/jpeg,image/png,image/webp" multiple ${S.uploading ? "disabled" : ""}><label for="files" class="btn primary up-go ${S.uploading ? "off" : ""}">${S.uploading ? busy(`Uploading ${S.uploading}`) : "Choose photos"}</label><p class="up-hint"><span class="up-drop">Or drop them here. </span>You can pick several at once.</p>
+<ul class="up-tips"><li>Old photos from your gallery work</li><li>Show head to shoes, in good light</li><li>With friends? We'll ask which one is you</li></ul></div>
+<div class="up-sample"><div class="up-photo"><span class="sample-tag">Sample photo</span><img src="img/style-man.webp" width="218" height="630" alt="Sample: a man standing in a full outfit, from head to shoes"></div><div class="up-found"><h3>We find ${SAMPLE.length} pieces in this photo</h3><ul>${SAMPLE.map(([name, ...box]) => `<li><svg viewBox="${box.join(" ")}" aria-hidden="true"><image href="img/style-man.webp" width="218" height="630"/></svg><span>${name}</span></li>`).join("")}</ul><div class="up-single"><img src="img/style-tee.webp" width="371" height="536" alt="Sample: one T-shirt on a hanger"><p><strong>Single items work too</strong>For anything you're not wearing in a photo.</p></div></div></div>
+<p class="up-private">JPG, PNG or WebP. Your photos are stored privately, and our system reads them to describe your clothes.</p></section>`;
 
 const photoTiles = (S) => S.photos.length ? `<div class="category-grid" style="margin-top:15px">${[...S.photos].reverse().map((p) => {
   const n = S.items.filter((i) => i.photo_id === p.id).length;

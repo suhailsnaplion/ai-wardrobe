@@ -1,6 +1,6 @@
-import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261225n";
-import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225n";
-import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225n";
+import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261225o";
+import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225o";
+import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225o";
 
 Object.assign(views, styleViews);
 const $ = (q) => document.querySelector(q);

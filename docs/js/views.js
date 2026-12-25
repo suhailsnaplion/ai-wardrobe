@@ -1,7 +1,7 @@
 // The screens. Each returns HTML; every piece of user or AI text goes through esc().
-import { shopLink } from "./api.js?v=20261225n";
-import { LEAST, read, stock as counted } from "./engine.js?v=20261225n";
-import { arrange } from "./garments.js?v=20261225n";
+import { shopLink } from "./api.js?v=20261225o";
+import { LEAST, read, stock as counted } from "./engine.js?v=20261225o";
+import { arrange } from "./garments.js?v=20261225o";
 
 export const CATS = ["Shirts and Tops", "Bottoms", "Jackets", "Shoes", "Accessories", "Ethnic Wear", "Other"];
 export const SEASONS = ["Summer", "Monsoon", "Autumn", "Winter", "Spring"];
@@ -235,12 +235,7 @@ const guide = () => `<section class="guide" aria-label="What you can upload"><di
 <div class="guide-grid"><article class="sample main"><div class="sample-photo"><span class="sample-tag">Sample</span><img src="img/style-man.webp" width="218" height="630" alt="Sample photo: a man standing in a full outfit, from head to shoes"></div><div class="sample-found"><span class="tag">EASIEST</span><h3>You, wearing an outfit</h3><p class="muted">1 photo → ${SAMPLE.length} pieces found automatically</p><ul>${SAMPLE.map(([name, ...box]) => `<li><svg viewBox="${box.join(" ")}" aria-hidden="true"><image href="img/style-man.webp" width="218" height="630"/></svg><span>${name}</span></li>`).join("")}</ul></div></article>
 <article class="sample"><div class="sample-photo"><span class="sample-tag">Sample</span><img src="img/style-tee.webp" width="371" height="536" alt="Sample photo: one black T-shirt on a hanger"></div><div class="sample-found"><span class="tag">ALSO FINE</span><h3>A single item</h3><p class="muted">1 photo → 1 piece. Handy for something you're not wearing in any photo.</p></div></article></div>
 <p class="guide-tips"><span>✓ Old photos from your gallery work</span><span>✓ Show head to shoes, in good light</span><span>✓ Someone else in the photo? We'll ask which one is you</span></p></section>`;
-const uploader = (S) => {
-  const zone = uploadZone(S);
-  // Once someone knows the way, the samples fold away beneath the upload box.
-  return plenty(S) ? `${zone}<details class="guide-more"><summary>What kind of photos can I upload?</summary>${guide()}</details>` : guide() + zone;
-};
-const uploadZone = (S) => `<div class="upload-zone"><div class="upload-icon" aria-hidden="true">＋</div><h3><label for="files" style="font-size:17px;margin:0">Choose your photos</label></h3><p class="muted">Full outfits or single items, from your gallery or camera. You can pick several at once.</p><input type="file" id="files" accept="image/jpeg,image/png,image/webp" multiple ${S.uploading ? "disabled" : ""}><p class="muted">${S.uploading ? busy(`Uploading ${S.uploading}`) : "JPG, PNG or WebP. Your photos are stored privately, and our system reads them to describe your clothes."}</p></div>`;
+const uploader = (S) => `${guide()}<div class="upload-zone"><div class="upload-icon" aria-hidden="true">＋</div><h3><label for="files" style="font-size:17px;margin:0">Choose your photos</label></h3><p class="muted">Full outfits or single items, from your gallery or camera. You can pick several at once.</p><input type="file" id="files" accept="image/jpeg,image/png,image/webp" multiple ${S.uploading ? "disabled" : ""}><p class="muted">${S.uploading ? busy(`Uploading ${S.uploading}`) : "JPG, PNG or WebP. Your photos are stored privately, and our system reads them to describe your clothes."}</p></div>`;
 
 const photoTiles = (S) => S.photos.length ? `<div class="category-grid" style="margin-top:15px">${[...S.photos].reverse().map((p) => {
   const n = S.items.filter((i) => i.photo_id === p.id).length;

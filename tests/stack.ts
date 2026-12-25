@@ -212,7 +212,7 @@ export async function startStack(port: number) {
       const file = p === "/" ? "/index.html" : p;
       let data: BodyInit = await Deno.readFile(new URL("docs" + file, root)) as BodyInit;
       if (file === "/index.html") data = new TextDecoder().decode(data as any).replaceAll("https://*.supabase.co", `https://*.supabase.co http://127.0.0.1:${port}`);
-      return new Response(data, { headers: { "cache-control": "no-store", "content-type": ({ html: "text/html", js: "text/javascript", css: "text/css" } as any)[file.split(".").pop()!] ?? "application/octet-stream" } });
+      return new Response(data, { headers: { "cache-control": "no-store", "content-type": ({ html: "text/html", js: "text/javascript", css: "text/css", avif: "image/avif" } as any)[file.split(".").pop()!] ?? "application/octet-stream" } });
     } catch { return new Response("not found", { status: 404 }); }
   });
   return { db, ai, files, functions, stop: async () => { globalThis.fetch = realFetch; await server.shutdown(); await db.close(); } };

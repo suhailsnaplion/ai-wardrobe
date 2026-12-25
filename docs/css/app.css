@@ -217,3 +217,25 @@ html{scroll-padding-top:86px}
 .app-header .brand{cursor:pointer}
 @media(min-width:901px){.feature-card:last-child:nth-child(4){grid-column:span 2;display:grid;grid-template-columns:1.05fr .95fr}.feature-card:last-child:nth-child(4) .feature-photo{height:100%;min-height:280px}}
 .landing .landing-copy h1{letter-spacing:-.05em}
+
+/* Homepage top section: headline beside the three-photo style card */
+.landing-hero{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:6%;align-items:center;max-width:none;min-height:min(780px,calc(100vh - 74px));padding:56px max(4.5%,calc((100% - 1360px)/2)) 70px;background:linear-gradient(100deg,#fff8f1 0%,#fff3ec 48%,#ffeee2 100%)}
+.landing .landing-copy h1{font-size:clamp(50px,5.9vw,88px);line-height:.98;margin:26px 0 24px}
+.landing-lead{font-size:clamp(16px,1.35vw,19px)}
+.showcase-wrap{position:relative;max-width:640px;width:100%;justify-self:center}
+.landing-showcase{background:#f5e5dc}
+.hero-sunburst{right:-26px;top:-34px;line-height:1;z-index:1}
+.showcase-image img{object-position:42% center}
+.showcase-product{justify-content:flex-start}
+.showcase-product img{flex:1;min-height:0;height:0;object-position:center}
+.showcase-footer a{color:inherit;text-decoration:none;white-space:nowrap}
+.showcase-footer a:hover{color:var(--accent-dark)}
+@media(max-width:900px){.landing-hero{grid-template-columns:1fr;gap:44px;min-height:0;padding:44px 24px 64px}.showcase-wrap{max-width:560px}.hero-sunburst{right:-6px;top:-38px}.landing .landing-copy h1{font-size:clamp(50px,11vw,80px)}}
+@media(max-width:700px){.landing-hero{padding:36px 20px 56px}.showcase-image{height:300px}}
+@media(max-width:390px){.landing .landing-copy h1{font-size:52px}}
+.showcase-main{height:clamp(390px,31vw,440px)}
+.showcase-image{height:100%}
+.showcase-side{min-height:0;grid-template-rows:repeat(2,minmax(0,1fr))}
+.showcase-product:first-child img{object-fit:cover}
+@media(max-width:700px){.showcase-main{height:330px}.showcase-image{height:100%}.showcase-product{padding:8px}.showcase-product span{font-size:8px;letter-spacing:.3px}}
+.screen:has(.landing){animation:none}

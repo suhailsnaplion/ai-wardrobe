@@ -13,6 +13,9 @@
 *.[hH][eE][iI][cC]
 *.[hH][eE][iI][fF]
 *.[wW][eE][bB][pP]
+*.[aA][vV][iI][fF]
+# except the pictures that belong to the public homepage
+!/docs/img/*.avif
 node_modules/
 /supabase/.temp/
 /supabase/.branches/

@@ -41,14 +41,26 @@ export const views = {
   welcome: () => `<section class="landing">
   <section class="landing-hero" id="top">
     <div class="landing-copy">
-      <span class="eyebrow">A FRESH WAY TO GET DRESSED</span>
-      <h1>Your wardrobe.<br><em>Reimagined.</em></h1>
-      <p class="landing-lead">Meet Modo — your personal style companion. Discover new combinations, plan outfits for every occasion and make more of the clothes you already own.</p>
-      <div class="landing-actions"><button class="btn primary" data-action="signup">Create your wardrobe <span>→</span></button><button class="btn light" data-action="login">Log in</button></div>
-      <div class="landing-proof"><span>✦</span> Less outfit stress. More “this is so me”.</div>
-      <div class="hero-style-notes"><span>✳ DAILY OUTFIT IDEAS</span><span>♡ YOUR PERSONAL STYLE</span><span>↗ EVERY OCCASION</span></div>
+      <span class="eyebrow">YOUR CLOSET, WITH A LITTLE MORE MAGIC</span>
+      <h1>Get dressed<br>like <em>you<br>mean it.</em></h1>
+      <p class="landing-lead">A personal stylist for the clothes you already own. Find fresh combinations, get ready for every plan and make every piece earn its place.</p>
+      <div class="landing-actions"><button class="btn primary" data-action="signup">Build my wardrobe <span aria-hidden="true">→</span></button><button class="btn light" data-action="login">I already have an account</button></div>
+      <div class="landing-proof"><span aria-hidden="true">✦</span> Your clothes. Your taste. Your kind of style.</div>
     </div>
-    <div class="hero-scroll-cue"><span>SCROLL TO DISCOVER</span><b>↓</b></div>
+    <div class="showcase-wrap">
+      <div class="hero-sunburst" aria-hidden="true">✳</div>
+      <div class="landing-showcase">
+        <div class="showcase-topline"><span>THE DAILY STYLE EDIT</span><span>01 / 03</span></div>
+        <div class="showcase-main">
+          <div class="showcase-image"><img src="img/shoe.avif" alt="Brown leather lace-up shoes" width="700" height="394"><div class="image-stamp">YOUR STYLE<br>STARTS HERE ✳</div></div>
+          <div class="showcase-side">
+            <div class="showcase-product"><img src="img/shirt.avif" alt="White shirt with a dotted tie" width="700" height="560"><span>THE EVERYDAY SHIRT</span></div>
+            <div class="showcase-product"><img src="img/pant.avif" alt="Khaki trousers with white sneakers" width="700" height="1050"><span>THE PERFECT PAIR</span></div>
+          </div>
+        </div>
+        <div class="showcase-footer"><span>✧ A better outfit is already in your closet.</span><a href="#why">SCROLL TO EXPLORE ↓</a></div>
+      </div>
+    </div>
   </section>
 
   <section class="landing-intro" id="why">

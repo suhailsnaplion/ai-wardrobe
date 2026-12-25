@@ -1,5 +1,5 @@
-import { explain, forecast, hashFile, loadAll, ok, photoUrls, ready, run, savePhoto, sb } from "./api.js";
-import { doubles, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js";
+import { explain, forecast, hashFile, loadAll, ok, photoUrls, ready, run, savePhoto, sb } from "./api.js?v=20261225c";
+import { doubles, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225c";
 
 const $ = (q) => document.querySelector(q);
 const fresh = () => ({ screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, uploading: null, weather: null, profile: null, uid: null });

@@ -53,6 +53,11 @@ deno run -A --no-lock tests/dev.ts
 deno test -A --no-check --no-lock tests/app_test.ts
 ```
 
+## Changing the site
+
+Browsers keep old copies of files for a while. After changing anything in `docs/`, change the `?v=` number in
+`docs/index.html` and at the top of `docs/js/app.js` so everyone gets the new version.
+
 ## Never commit
 
 Photos and secret keys. `.gitignore` blocks image files and `.env` files.

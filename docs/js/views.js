@@ -1,6 +1,7 @@
 // The screens. Each returns HTML; every piece of user or AI text goes through esc().
-import { read } from "./engine.js?v=20261225j";
-import { arrange } from "./garments.js?v=20261225j";
+import { shopLink } from "./api.js?v=20261225k";
+import { read } from "./engine.js?v=20261225k";
+import { arrange } from "./garments.js?v=20261225k";
 
 export const CATS = ["Shirts and Tops", "Bottoms", "Jackets", "Shoes", "Accessories", "Ethnic Wear", "Other"];
 export const SEASONS = ["Summer", "Monsoon", "Autumn", "Winter", "Spring"];
@@ -64,6 +65,15 @@ export function board(S, items, mark) {
 export const hasLook = (S, o) => Boolean(S.urls[o.id]) && o.look_items?.join() === o.item_ids.join();
 const chips = (all, on, attr) => all.map((x) => `<button type="button" class="chip ${on.includes(x) ? "active" : ""}" aria-pressed="${on.includes(x)}" ${attr} data-value="${esc(x)}">${esc(x)}</button>`).join("");
 export const busy = (text) => `<span class="busy" aria-hidden="true"></span>${text}`;
+/** Someone's picture allowance, on the account page. */
+const allowance = (S) => {
+  const a = S.account;
+  if (!a) return "";
+  const { limit, used } = a.quota, left = Math.max(0, limit - used);
+  return `<section class="card allowance"><div><span class="tag">${esc(a.plan.name.toUpperCase())}</span><h3>${left} of ${limit} model ${limit === 1 ? "picture" : "pictures"} left</h3><p class="muted">You can make ${limit} in any 24 hours. Pictures that don't work never count.</p></div>${a.asked ? `<p class="asked">✓ Upgrade requested</p>` : a.upgrades.length ? `<button class="btn light" data-action="upgrade">Request an upgrade</button>` : ""}</section>`;
+};
+const when = (t) => { const d = new Date(t); return `${d.toDateString() === new Date().toDateString() ? "today" : "tomorrow"} at ${d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`; };
+const priced = (p) => `<div class="plan"><div><strong>${esc(p.name)}</strong><small>${esc(p.about)}</small></div><b>${esc(p.price)}</b></div>`;
 const err = (S) => S.error ? `<p class="error" role="alert">${esc(S.error)}</p>` : "";
 
 export const views = {
@@ -133,9 +143,9 @@ export const views = {
 
   auth: (S) => {
     const login = S.authMode === "login";
-    return `<section style="max-width:500px;margin:40px auto"><button class="small-link" data-action="welcome">← Back</button><div class="eyebrow">A better wardrobe routine</div><h1>${login ? "Welcome back." : "Make room for more outfits."}</h1><p class="muted">${login ? "Log in to open your digital closet." : "Create your account to start building your digital closet."}</p><form id="auth-form"><label for="auth-email">Email address</label><input id="auth-email" type="email" autocomplete="email" required placeholder="you@example.com" value="${esc(S.email)}"><label for="auth-password">Password</label><input id="auth-password" type="password" autocomplete="${login ? "current-password" : "new-password"}" required minlength="8" placeholder="At least 8 characters">${err(S)}<button class="btn primary full" style="margin-top:16px">${login ? "Log in" : "Create account"} →</button></form>${login ? `<button class="small-link" data-action="forgot">Forgot password?</button>` : ""}<button class="small-link" data-action="${login ? "signup" : "login"}">${login ? "Create an account" : "I already have an account"}</button></section>`;
+    return `<section style="max-width:500px;margin:40px auto"><button class="small-link" data-action="welcome">← Back</button><div class="eyebrow">A better wardrobe routine</div><h1>${login ? "Welcome back." : "Make room for more outfits."}</h1><p class="muted">${login ? "Log in to open your digital closet." : "Create your account to start building your digital closet."}</p><form id="auth-form"><label for="auth-email">Email address</label><input id="auth-email" type="email" autocomplete="email" required placeholder="you@example.com" value="${esc(S.email)}"><label for="auth-password">Password</label><input id="auth-password" type="password" autocomplete="${login ? "current-password" : "new-password"}" required minlength="8" placeholder="At least 8 characters">${S.notice ? `<p class="flag" role="status">${esc(S.notice)}</p>` : ""}${err(S)}<button class="btn primary full" style="margin-top:16px">${login ? "Log in" : "Create account"} →</button></form>${login ? `<button class="small-link" data-action="forgot">Forgot password?</button>` : ""}<button class="small-link" data-action="${login ? "signup" : "login"}">${login ? "Create an account" : "I already have an account"}</button></section>`;
   },
-  checkEmail: (S) => `<div class="celebrate"><div class="eyebrow">One more step</div><h1>Check your email.</h1><p class="lead" style="margin:0 auto 24px">We sent a link to <b>${esc(S.email)}</b>. Open it on this device to continue.</p><button class="btn light" data-action="login">Back to log in</button></div>`,
+  checkEmail: (S) => `<div class="celebrate"><div class="eyebrow">One more step</div><h1>Check your email.</h1><p class="lead" style="margin:0 auto 24px">We sent a link to <b>${esc(S.email)}</b>. Open it in this browser to continue.</p><button class="btn light" data-action="login">Back to log in</button></div>`,
   newPassword: (S) => `<section style="max-width:500px;margin:40px auto"><h1>Choose a new password.</h1><form id="password-form"><label for="new-password">New password</label><input id="new-password" type="password" autocomplete="new-password" required minlength="8" placeholder="At least 8 characters">${err(S)}<button class="btn primary full" style="margin-top:16px">Save password</button></form></section>`,
 
   onboarding: (S) => {
@@ -193,10 +203,10 @@ ${more.length ? `<div class="section-heading"><div><h2>More ways to wear it</h2>
 
   saved: (S) => {
     const s = S.outfits.filter((o) => o.saved);
-    return `<div class="eyebrow">Your personal collection</div><h1>Saved for later.</h1><h2>Saved outfits · ${s.length}</h2>${s.length ? `<div class="three-col">${s.map((o) => outfit(S, o, "")).join("")}</div>` : `<div class="card empty"><div class="symbol" aria-hidden="true">♡</div><h3>Your saved outfits will live here.</h3><p class="muted">Tap Save on any outfit you want to keep.</p><button class="btn light" data-go="home">Explore outfits</button></div>`}<h2>Wishlist · ${S.wishlist.length}</h2>${S.wishlist.map((w) => `<div class="card row wish">${w.image_url ? `<img src="${esc(w.image_url)}" alt="" referrerpolicy="no-referrer">` : ""}<div class="wish-copy"><strong>${esc(w.name)}</strong><p class="muted">${w.price ? `₹${w.price.toLocaleString("en-IN")} · ` : ""}${esc(w.reason) || "Not in your wardrobe"}</p></div>${w.url ? `<a class="chip" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer sponsored">View product</a>` : ""}<button class="chip" data-remove-wish="${w.id}">Remove</button></div>`).join("") || '<p class="muted">No wishlist items yet.</p>'}`;
+    return `<div class="eyebrow">Your personal collection</div><h1>Saved for later.</h1><h2>Saved outfits · ${s.length}</h2>${s.length ? `<div class="three-col">${s.map((o) => outfit(S, o, "")).join("")}</div>` : `<div class="card empty"><div class="symbol" aria-hidden="true">♡</div><h3>Your saved outfits will live here.</h3><p class="muted">Tap Save on any outfit you want to keep.</p><button class="btn light" data-go="home">Explore outfits</button></div>`}<h2>Wishlist · ${S.wishlist.length}</h2>${S.wishlist.map((w) => `<div class="card row wish">${w.image_url ? `<img src="${esc(w.image_url)}" alt="" referrerpolicy="no-referrer">` : ""}<div class="wish-copy"><strong>${esc(w.name)}</strong><p class="muted">${w.price ? `₹${w.price.toLocaleString("en-IN")} · ` : ""}${esc(w.reason) || "Not in your wardrobe"}</p></div>${w.url ? `<a class="chip" href="${esc(shopLink(w.url))}" target="_blank" rel="noopener noreferrer sponsored">View product</a>` : ""}<button class="chip" data-remove-wish="${w.id}">Remove</button></div>`).join("") || '<p class="muted">No wishlist items yet.</p>'}`;
   },
 
-  profile: (S) => `<div class="eyebrow">Your account</div><h1>Your profile.</h1><section class="card">${profileFields(S)}${prefs(S.profile)}${err(S)}<button class="btn primary" data-action="save-profile">Save changes</button></section><h2>Account controls</h2><button class="btn light" data-action="logout">Log out</button> <button class="btn danger" data-action="delete-account">Delete account and photos</button>`,
+  profile: (S) => `<div class="eyebrow">Your account</div><h1>Account settings.</h1><section class="card">${profileFields(S)}${prefs(S.profile)}${err(S)}<button class="btn primary" data-action="save-profile">Save changes</button></section>${allowance(S)}<h2>Account controls</h2><button class="btn light" data-action="logout">Log out</button> <button class="btn danger" data-action="delete-account">Delete account and photos</button>`,
 };
 
 const profileFields = (S) => {
@@ -239,6 +249,12 @@ export const tryOn = (S, o) => S.dressing.includes(o.id)
 const outfit = (S, o, count) => `<article class="outfit-card">${outfitMedia(S, o)}<div class="outfit-content"><div class="row"><span class="tag">${esc(o.occasion || "Everyday")}</span><span class="muted">${o.for_date ? day(o.for_date) : count}</span></div><h3>${esc(o.title)}</h3><p class="muted">${esc(o.reason)}</p><p class="outfit-names">${esc(names(S, o))}</p>${gone(S, o) ? `<span class="flag">A piece of this outfit is no longer in your catalogue.</span>` : ""}<div class="outfit-buttons">${tryOn(S, o)}<div class="feedback"><button data-up="${o.id}" aria-pressed="${o.feedback === "up"}">${o.feedback === "up" ? "♥ Liked" : "♡ Like"}</button><button data-down="${o.id}">Not for me</button><button data-save="${o.id}" aria-pressed="${o.saved}">${o.saved ? "✓ Saved" : "＋ Save"}</button></div><div class="outfit-actions"><button class="btn primary" data-wear="${o.id}">Wear this</button><button class="btn light" data-swap="${o.id}">Swap an item</button></div></div></div></article>`;
 
 export const modals = {
+  limit: (S, q) => `<div class="limit"><div class="symbol" aria-hidden="true">✦</div><h2>You've reached your daily image-generation limit.</h2><p>${q.limit ? `You've used all ${q.limit} of your available generations in the last 24 hours.` : "Your account can't make pictures at the moment."}</p>${q.next_at ? `<p class="muted">Your next one frees up ${when(q.next_at)}.</p>` : ""}${S.account?.asked ? `<p class="asked">✓ Your upgrade request is with us. We'll contact you soon.</p><button class="btn primary full" data-close>Done</button>` : `<p>Want to create more outfit visuals? Request an account upgrade.</p><button class="btn primary full" data-action="upgrade">Request an upgrade</button><button class="btn light full" data-close>Not now</button>`}</div>`,
+  upgrade: (S) => {
+    const a = S.account, many = a.upgrades.length > 1;
+    return `<h2 style="margin-top:0">Request an upgrade</h2><p class="muted">We'll reply by email with the available plans. Nothing is charged now.</p><div class="plans">${priced({ ...a.plan, about: `${a.quota.limit} pictures in 24 hours` })}${a.upgrades.map((p, n) => many ? `<label class="pick"><input type="radio" name="plan" value="${esc(p.id)}" ${n ? "" : "checked"}>${priced(p)}</label>` : priced(p)).join("")}</div><dl class="facts"><dt>Name</dt><dd>${esc(S.profile.name)}</dd><dt>Email</dt><dd>${esc(S.email)}</dd></dl><form id="upgrade-form"><button class="btn primary full">Send request</button><button type="button" class="btn light full" data-close>Cancel</button></form>`;
+  },
+  upgraded: () => `<div class="limit"><div class="symbol" aria-hidden="true">✓</div><h2>Request sent.</h2><p>Your upgrade request has been received. We'll contact you with the available plans.</p><button class="btn primary full" data-close>Done</button></div>`,
   look: (S, o) => `<h2 style="margin-top:0">${esc(o.title)}</h2><img class="look-large" src="${esc(S.urls[o.id])}" alt="A dummy model wearing ${esc(names(S, o))}"><p class="muted">An AI picture on a dummy model. Small details and fit may differ from your real clothes.</p><div class="outfit-actions"><button class="btn primary" data-close>Done</button><button class="btn light" data-relook="${o.id}">Make a new picture</button></div>`,
   item: (S, i) => {
     const also = S.items.filter((x) => x.duplicate_of === i.id);

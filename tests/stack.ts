@@ -8,7 +8,7 @@ const json = (d: unknown, status = 200, h: Record<string, string> = {}) => new R
 });
 const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 const ident = (s: string) => { if (!/^[a-z_]+$/.test(s)) throw new Error("bad name " + s); return `"${s}"`; };
-export type Fake = { requests: any[]; keys: string[]; answer: (body: any) => unknown; web: (url: string) => Response | null };
+export type Fake = { requests: any[]; keys: string[]; mail: any[]; answer: (body: any) => unknown; web: (url: string) => Response | null };
 
 export async function startStack(port: number) {
   const db = new PGlite();
@@ -181,17 +181,18 @@ export async function startStack(port: number) {
   Deno.env.set("SUPABASE_SECRET_KEYS", '{"default":"service"}');
   Deno.env.set("OPENAI_API_KEY", "test");
   const realServe = Deno.serve, functions: Record<string, (r: Request) => Promise<Response>> = {};
-  for (const f of ["analyze-photo", "suggest", "try-on", "delete-account", "stylist", "check-product", "shop"]) {
+  for (const f of ["analyze-photo", "suggest", "try-on", "delete-account", "stylist", "check-product", "shop", "account"]) {
     (Deno as any).serve = (h: any) => { functions[f] = h; };
     await import(new URL(`supabase/functions/${f}/index.ts?${port}`, root).href);
   }
   (Deno as any).serve = realServe;
 
-  const ai: Fake = { requests: [], keys: [], answer: () => ({}), web: () => null };
+  const ai: Fake = { requests: [], keys: [], mail: [], answer: () => ({}), web: () => null };
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (input: any, init?: any) => {
     const to = String(input?.url ?? input);
-    if (/^https:\/\/(serpapi\.com|[^/]*(myntra|amazon|amzn|snitch|shopify|myntassets|gstatic))/.test(to)) return ai.web(to) ?? new Response("blocked", { status: 403 });
+    if (/^https:\/\/(serpapi\.com|[^/]*(myntra|amazon|amzn|a\.co|snitch|shopify|myntassets|gstatic))/.test(to)) return ai.web(to) ?? new Response("blocked", { status: 403 });
+    if (to === "https://api.resend.com/emails") { ai.mail.push(JSON.parse(init.body)); return Response.json({ id: "x" }); }
     if (!to.startsWith("https://api.openai.com/")) return realFetch(input, init);
     const body = JSON.parse(init.body);
     ai.requests.push(body);
@@ -214,7 +215,7 @@ export async function startStack(port: number) {
       if (!e.code) console.error(p, e.message);
       return json({ code: e.code, message: e.message }, e.code === "42501" ? 403 : 400);
     }
-    if (p === "/js/config.js") return new Response(`export const SUPABASE_URL="http://127.0.0.1:${port}";export const SUPABASE_PUBLISHABLE_KEY="public";`, { headers: { "content-type": "text/javascript" } });
+    if (p === "/js/config.js") return new Response(`export const SUPABASE_URL="http://127.0.0.1:${port}";export const SUPABASE_PUBLISHABLE_KEY="public";export const SITE_URL="https://getmodo.vercel.app/";`, { headers: { "content-type": "text/javascript" } });
     try {
       const file = p === "/" ? "/index.html" : p;
       let data: BodyInit = await Deno.readFile(new URL("docs" + file, root)) as BodyInit;

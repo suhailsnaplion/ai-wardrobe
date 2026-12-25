@@ -1,6 +1,6 @@
 // Makes a picture of a dummy model wearing one outfit, from close-ups of the user's own clothes.
 import { decodeBase64 } from "jsr:@std/encoding@1/base64";
-import { callOpenAI, claim, ok, Problem, record, serve } from "../_shared/common.ts";
+import { callOpenAI, claimLook, endLook, ok, Problem, record, serve } from "../_shared/common.ts";
 
 const uuid = /^[0-9a-f-]{36}$/i;
 const cut = (s: unknown, n: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
@@ -68,25 +68,25 @@ serve(async ({ admin, userId, body }) => {
   });
   const profile = ok(await admin.from("profiles").select("gender, height_cm, build").eq("id", userId).single());
 
-  const usage = await claim(admin, userId, "look");
-  let data;
+  const usage = await claimLook(admin, userId);
   try {
-    data = await callOpenAI("images/edits", {
+    const data = await callOpenAI("images/edits", {
       model: Deno.env.get("OPENAI_IMAGE_MODEL") ?? "gpt-image-2.6-sunburst",
       prompt: prompt(items, profile ?? { gender: "", height_cm: null, build: "" }),
       images, n: 1, size: "1024x1536", quality: Deno.env.get("OPENAI_IMAGE_QUALITY") ?? "medium",
       output_format: "jpeg", output_compression: 88, store: false,
     }, 140_000);
+    await record(admin, usage, data.usage);
+    const picture = data?.data?.[0]?.b64_json;
+    if (!picture) throw new Problem("The picture didn't come through. Please try again.", 502);
+    ok(await admin.storage.from("wardrobe").upload(`${userId}/look-${id}.jpg`, decodeBase64(picture), { contentType: "image/jpeg", upsert: true }));
+    ok(await admin.from("outfits").update({ look_items: wearing }).eq("id", id).eq("user_id", userId));
   } catch (e) {
-    // Not switched on, out of credit or too busy: nothing was made, so it doesn't use up the day's limit.
+    // Only pictures that worked use up someone's limit. When the picture service itself is off, there's nothing to count at all.
     if (e instanceof Problem && e.status === 503) await admin.from("ai_usage").delete().eq("id", usage);
+    else await endLook(admin, usage, "failed");
     throw e;
   }
-  await record(admin, usage, data.usage);
-  const picture = data?.data?.[0]?.b64_json;
-  if (!picture) throw new Problem("The picture didn't come through. Please try again.", 502);
-
-  ok(await admin.storage.from("wardrobe").upload(`${userId}/look-${id}.jpg`, decodeBase64(picture), { contentType: "image/jpeg", upsert: true }));
-  ok(await admin.from("outfits").update({ look_items: wearing }).eq("id", id).eq("user_id", userId));
+  await endLook(admin, usage, "done");
   return { look_items: wearing };
 });

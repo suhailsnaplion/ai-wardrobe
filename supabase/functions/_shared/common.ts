@@ -8,7 +8,8 @@ const cors = {
 
 /** An error whose message is safe and useful to show the user. */
 export class Problem extends Error {
-  constructor(message: string, public status = 400) {
+  /** `more` is sent along with the message, for the page to act on. */
+  constructor(message: string, public status = 400, public more: Record<string, unknown> = {}) {
     super(message);
   }
 }
@@ -22,7 +23,7 @@ function serverKey(): string {
   return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;       // older projects
 }
 
-export type Ctx = { admin: SupabaseClient; userId: string; body: Record<string, unknown> };
+export type Ctx = { admin: SupabaseClient; userId: string; email: string; body: Record<string, unknown> };
 
 /** Handles CORS, checks who is calling, and turns errors into tidy replies. */
 export function serve(work: (ctx: Ctx) => Promise<unknown>) {
@@ -39,9 +40,9 @@ export function serve(work: (ctx: Ctx) => Promise<unknown>) {
       const { data } = token ? await admin.auth.getUser(token) : { data: { user: null } };
       if (!data.user) throw new Problem("Please log in again.", 401);
       const body = await req.json().catch(() => ({}));
-      return reply(await work({ admin, userId: data.user.id, body: body && typeof body === "object" ? body : {} }));
+      return reply(await work({ admin, userId: data.user.id, email: data.user.email ?? "", body: body && typeof body === "object" ? body : {} }));
     } catch (e) {
-      if (e instanceof Problem) return reply({ error: e.message }, e.status);
+      if (e instanceof Problem) return reply({ ...e.more, error: e.message }, e.status);
       console.error(e);
       return reply({ error: "Something went wrong on our side. Please try again." }, 500);
     }
@@ -56,19 +57,29 @@ export function ok<T>(r: { data: T; error: unknown }): T {
 
 const limit = (name: string, fallback: number) => Number(Deno.env.get(name)) || fallback;
 
-export type Kind = "photo" | "suggest" | "look" | "style" | "product" | "shop";
+export type Kind = "photo" | "suggest" | "style" | "product" | "shop";
 export async function claim(admin: SupabaseClient, userId: string, kind: Kind): Promise<number> {
   const mine = {
-    photo: limit("DAILY_PHOTO_LIMIT", 60), suggest: limit("DAILY_SUGGEST_LIMIT", 20), look: limit("DAILY_LOOK_LIMIT", 10),
+    photo: limit("DAILY_PHOTO_LIMIT", 60), suggest: limit("DAILY_SUGGEST_LIMIT", 20),
     style: limit("DAILY_STYLE_LIMIT", 40), product: limit("DAILY_PRODUCT_LIMIT", 20), shop: limit("DAILY_SHOP_LIMIT", 12),
   };
-  const all = { look: limit("DAILY_TOTAL_LOOK_LIMIT", 50), shop: limit("DAILY_TOTAL_SHOP_LIMIT", 30) } as Partial<Record<Kind, number>>;
+  const all = { shop: limit("DAILY_TOTAL_SHOP_LIMIT", 30) } as Partial<Record<Kind, number>>;
   const id = ok(await admin.rpc("claim_ai_call", {
     p_user: userId, p_kind: kind, p_user_limit: mine[kind], p_total_limit: all[kind] ?? limit("DAILY_TOTAL_LIMIT", 300),
   }));
   if (!id) throw new Problem("You've reached today's limit. Please try again tomorrow.", 429);
   return id as number;
 }
+
+/** Holds a place for one model picture. Each person's limit comes from the plans and user_limits tables. */
+export async function claimLook(admin: SupabaseClient, userId: string): Promise<number> {
+  const r = ok(await admin.rpc("claim_look", { p_user: userId, p_total_limit: limit("DAILY_TOTAL_LOOK_LIMIT", 50) }));
+  if (r.id) return r.id;
+  if (r.refused === "limit") throw new Problem("You've reached your daily image-generation limit.", 429, { code: "look_limit", quota: r.quota });
+  if (r.refused === "failing") throw new Problem("Too many pictures haven't worked today. Please try again tomorrow.", 429);
+  throw new Problem("We've made all the pictures we can for today. Please try again tomorrow.", 429);
+}
+export const endLook = async (admin: SupabaseClient, id: number, status: "done" | "failed") => ok(await admin.from("ai_usage").update({ status }).eq("id", id));
 
 type Content = { type: "input_text"; text: string } | { type: "input_image"; image_url: string; detail: "original" };
 

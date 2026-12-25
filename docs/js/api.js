@@ -1,8 +1,16 @@
 // Everything that talks to Supabase or the weather service.
-import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js?v=20261225j";
+import { SITE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js?v=20261225k";
+import { tagLink } from "./links.js?v=20261225k";
 
 export const ready = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
-export const sb = ready
+const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+/** Where links in emails should bring people back to: the real site, or this computer while developing. */
+export const home = local || !SITE_URL ? location.origin + location.pathname : SITE_URL;
+/** The old GitHub address hands everyone on to the real one, along with any sign-in code an email link carried.
+    This has to happen before the sign-in library starts, because each code only works once. */
+export const moved = /\.github\.io$/.test(location.hostname) && Boolean(SITE_URL);
+if (moved) location.replace(SITE_URL + location.search + location.hash);
+export const sb = ready && !moved
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { auth: { flowType: "pkce" } })
   : null;
 
@@ -27,8 +35,14 @@ export async function run(name, body) {
   const { data, error } = await sb.functions.invoke(name, { body });
   if (!error) return data;
   const info = await error.context?.json?.().catch(() => null);
-  throw new Error(info?.error || explain(error));
+  throw Object.assign(new Error(info?.error || explain(error)), { code: info?.code, quota: info?.quota });
 }
+
+let amazonTag = "";
+/** Remembers the affiliate tag the server is set up with. */
+export const useTag = (tag) => { amazonTag = tag || ""; };
+/** Every link to a shop goes through here on its way to the page, so older saved ones carry the tag too. */
+export const shopLink = (url) => tagLink(url, amazonTag);
 
 export async function loadAll(uid) {
   const [profile, photos, items, outfits, combos, wishlist, cutouts, products, report] = await Promise.all([

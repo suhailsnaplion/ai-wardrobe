@@ -177,9 +177,98 @@ test("an outfit is pictured once, only for its owner, and again after a swap", a
   await ask();
   assertEquals([s.ai.requests.length, await looks()], [n + 2, 3]);
 
-  Deno.env.set("DAILY_LOOK_LIMIT", "3");
-  await assertRejects(() => ask({ again: true }), Error, "today's limit");
-  Deno.env.delete("DAILY_LOOK_LIMIT");
+  // Failures of any kind are free.
+  const made = async () => (await s.db.query("select status from ai_usage where kind = 'look' and user_id = $1 order by id", [u.id])).rows.map((r: any) => r.status);
+  for (const bad of [() => "", () => Response.json({ error: { message: "x" } }, { status: 400 })]) {
+    s.ai.answer = bad;
+    await assertRejects(() => ask({ again: true }));
+  }
+  assertEquals(await made(), ["done", "done", "done", "failed", "failed"]);
+  s.ai.answer = () => btoa("picture");
+  await ask({ again: true });
+  await ask({ again: true });
+  const before = s.ai.requests.length, e: any = await ask({ again: true }).catch((x) => x);
+  assert(e.message.includes("daily image-generation limit"));
+  assertEquals(s.ai.requests.length, before);                      // refused before anything is paid for
+  const st = await u.call("account", { task: "status" });
+  assertEquals([st.quota.limit, st.quota.used, st.plan.id, st.upgrades.map((p: any) => p.id)], [5, 5, "standard", ["upgrade"]]);
+  assert(Date.parse(st.quota.next_at) > Date.now() + 23 * 3600e3);
+
+  // The owner can change the plan, or one person's limit, and it applies at once.
+  await s.db.query("insert into user_limits (user_id, look_limit) values ($1, 6)", [u.id]);
+  await ask({ again: true });
+  await assertRejects(() => ask({ again: true }), Error, "daily image-generation limit");
+  await s.db.query("update user_limits set look_limit = null, plan_id = 'upgrade' where user_id = $1", [u.id]);
+  assertEquals((await u.call("account", { task: "status" })).quota.limit, 10);
+  await ask({ again: true });
+  // Pictures older than 24 hours stop counting.
+  await s.db.query("update ai_usage set created_at = now() - interval '25 hours' where user_id = $1", [u.id]);
+  assertEquals((await u.call("account", { task: "status" })).quota.used, 0);
+});
+
+test("two pictures asked for at once can't slip past the limit", async () => {
+  const u = await user();
+  await s.db.query("insert into user_limits (user_id, look_limit) values ($1, 1)", [u.id]);
+  const claim = async () => (await s.db.query("select claim_look($1, 50) as r", [u.id])).rows[0] as any;
+  const [a, b] = await Promise.all([claim(), claim()]);
+  assertEquals([a, b].filter((x) => x.r.id).length, 1);
+  assertEquals([a, b].find((x) => x.r.refused)!.r.refused, "limit");
+  await s.db.query("update ai_usage set created_at = now() - interval '6 minutes' where user_id = $1", [u.id]);
+  assert((await claim()).r.id);                                    // a crashed one frees its place
+});
+
+test("an upgrade request is saved once, emailed to the owner, and changes nothing by itself", async () => {
+  const u = await user(), v = await user();
+  await u.sb.from("profiles").update({ name: "Asha" }).eq("id", u.id);
+  for (const t of ["plans", "user_limits", "upgrade_requests"]) {
+    assert((await u.sb.from(t).select("*")).error, t);
+    assert((await u.sb.from(t).insert({ user_id: u.id })).error, t);
+  }
+  assert((await u.sb.rpc("claim_look", { p_user: u.id, p_total_limit: 999 })).error);
+  assert((await u.sb.rpc("look_quota", { p_user: v.id })).error);
+  await assertRejects(() => u.call("account", { task: "upgrade", plan: "standard" }), Error, "isn't available");
+
+  s.ai.mail.length = 0;
+  assert((await u.call("account", { task: "upgrade" })).asked.created_at);     // saved even with no email set up
+  assertEquals(s.ai.mail.length, 0);
+  Deno.env.set("ADMIN_EMAIL", "owner@example.com");
+  Deno.env.set("RESEND_API_KEY", "test");
+  await u.call("account", { task: "upgrade", plan: "upgrade", email: "fake@example.com", name: "Fake" });
+  await u.call("account", { task: "upgrade" });
+  Deno.env.delete("ADMIN_EMAIL");
+  Deno.env.delete("RESEND_API_KEY");
+  assertEquals(s.ai.mail.length, 1);
+  const m = s.ai.mail[0], rows = (await s.db.query("select * from upgrade_requests where user_id = $1", [u.id])).rows as any[];
+  assertEquals([m.to, m.reply_to], [["owner@example.com"], rows[0].email]);
+  for (const x of ["Name: Asha", rows[0].email, "Current limit: 5", "Upgrade plan, Around ₹299", "India time"]) assert(m.text.includes(x), x);
+  assert(!m.text.includes("fake@example.com") && !m.text.includes("Fake"));
+  assertEquals([rows.length, rows[0].name, rows[0].current_limit, Boolean(rows[0].emailed_at)], [1, "Asha", 5, true]);
+  const st = await u.call("account", { task: "status" });
+  assertEquals([st.quota.limit, st.asked.requested_plan], [5, "upgrade"]);
+  assertEquals((await v.call("account", { task: "status" })).asked, null);
+});
+
+test("every Amazon link carries one tag, and no other link is touched", async () => {
+  const read = (p: string) => Deno.readTextFile(new URL("../" + p, import.meta.url));
+  assertEquals(await read("docs/js/links.js"), await read("supabase/functions/_shared/links.js"));
+  const { tagLink, amazonProduct } = await import("../docs/js/links.js");
+  const t = (a: string) => tagLink(a, "modo-21");
+  assertEquals(t("https://www.amazon.in/dp/B0ABCDEF12"), "https://www.amazon.in/dp/B0ABCDEF12?tag=modo-21");
+  assertEquals(t("https://www.amazon.in/dp/B0ABCDEF12/ref=sr_1_1?tag=other-21&Tag=x&linkCode=ll1&ascsubtag=z&th=1#a"), "https://www.amazon.in/dp/B0ABCDEF12?th=1&tag=modo-21#a");
+  assertEquals(t(t("https://www.amazon.in/s?k=navy+shirt")), "https://www.amazon.in/s?k=navy+shirt&tag=modo-21");
+  assertEquals(new URL(t("https://amzn.to/abc")).searchParams.get("tag"), "modo-21");
+  for (const other of ["https://www.myntra.com/a?tag=1", "https://amazon.in.evil.com/dp/B0ABCDEF12", "https://notamazon.in/x", "", "nonsense"]) assertEquals(t(other), other);
+  assertEquals(tagLink("https://www.amazon.in/dp/B0ABCDEF12", ""), "https://www.amazon.in/dp/B0ABCDEF12");
+  assertEquals(amazonProduct("https://www.amazon.in/Some-Shirt/dp/B0ABCDEF12/ref=x?tag=other-21"), "https://www.amazon.in/dp/B0ABCDEF12");
+  const u = await user();
+  Deno.env.set("AMAZON_AFFILIATE_TAG", "modo-21");
+  s.ai.web = (to: string) => to === "https://amzn.to/abc" ? new Response(null, { status: 301, headers: { location: "https://www.amazon.in/Navy-Cotton-Shirt/dp/B0ABCDEF12?tag=other-21" } }) : null;
+  const long = await u.call("check-product", { url: "https://www.amazon.in/Navy-Cotton-Shirt/dp/B0ABCDEF12/ref=x?tag=other-21" });
+  const short = await u.call("check-product", { url: "https://amzn.to/abc" });
+  s.ai.web = () => null;
+  const tag = (await u.call("account", { task: "status" })).amazon_tag;
+  Deno.env.delete("AMAZON_AFFILIATE_TAG");
+  assertEquals([long.url, short.url, tag], ["https://www.amazon.in/dp/B0ABCDEF12?tag=modo-21", "https://www.amazon.in/dp/B0ABCDEF12?tag=modo-21", "modo-21"]);
 });
 
 test("engine outfits get notes once saved, only for clothes the person owns", async () => {
@@ -289,10 +378,10 @@ test("cleaned-up pictures stay private and go when their item goes", async () =>
 });
 
 test("nothing shown to users names the AI provider", async () => {
-  for (const f of ["index.html", "js/app.js", "js/views.js", "js/api.js", "js/config.js", "js/style.js", "js/engine.js", "js/garments.js", "js/cutout-worker.js"]) {
+  for (const f of ["index.html", "js/app.js", "js/views.js", "js/api.js", "js/config.js", "js/style.js", "js/engine.js", "js/garments.js", "js/links.js", "js/cutout-worker.js"]) {
     assert(!/open ?ai|gpt/i.test(await Deno.readTextFile(new URL("../docs/" + f, import.meta.url))), f);
   }
-  for (const f of ["_shared/common", "analyze-photo/index", "suggest/index", "try-on/index", "stylist/index", "shop/index", "check-product/index", "_shared/shops"]) {
+  for (const f of ["_shared/common", "analyze-photo/index", "suggest/index", "try-on/index", "stylist/index", "shop/index", "check-product/index", "account/index", "_shared/shops"]) {
     const code = await Deno.readTextFile(new URL(`../supabase/functions/${f}.ts`, import.meta.url));
     for (const m of code.matchAll(/new Problem\((.*)/g)) assert(!/open ?ai|gpt/i.test(m[1]), m[1]);
   }

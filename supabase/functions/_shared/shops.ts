@@ -1,11 +1,15 @@
 // Everything about shops: which ones we know, search links, affiliate links, and real product search.
 import { cut } from "./common.ts";
+import { tagLink } from "./links.js";
 
 const SHOPS: Record<string, { name: string; pictures: string[] }> = {
   "myntra.com": { name: "Myntra", pictures: ["myntassets.com"] },
   "amazon.in": { name: "Amazon", pictures: ["media-amazon.com", "ssl-images-amazon.com"] },
   "amazon.com": { name: "Amazon", pictures: ["media-amazon.com", "ssl-images-amazon.com"] },
   "amzn.in": { name: "Amazon", pictures: ["media-amazon.com"] },
+  "amzn.to": { name: "Amazon", pictures: ["media-amazon.com"] },
+  "amzn.eu": { name: "Amazon", pictures: ["media-amazon.com"] },
+  "a.co": { name: "Amazon", pictures: ["media-amazon.com"] },
   "ajio.com": { name: "AJIO", pictures: ["ajio.com"] },
   "flipkart.com": { name: "Flipkart", pictures: ["flixcart.com"] },
   "nykaafashion.com": { name: "Nykaa Fashion", pictures: ["nykaa.com", "nykaafashion.com"] },
@@ -34,13 +38,14 @@ export const pictureFrom = (address: string, shop: { pictures: string[] }) => {
   try { const u = new URL(address); return u.protocol === "https:" && !u.port && shop.pictures.some((d) => within(u.hostname, d)) ? u.href : null; } catch { return null; }
 };
 
+/** The owner's Amazon Associates tag, or "" while none is set. */
+export const amazonTag = () => { const t = (Deno.env.get("AMAZON_AFFILIATE_TAG") ?? "").trim(); return /^[A-Za-z0-9_-]{1,64}$/.test(t) ? t : ""; };
+
 /** Adds the site owner's affiliate details, when they have set some. */
 export function affiliate(address: string): string {
-  const shop = shopOf(address), tag = Deno.env.get("AMAZON_AFFILIATE_TAG"), myntra = Deno.env.get("MYNTRA_AFFILIATE_PREFIX");
-  if (!shop) return address;
-  if (shop.name === "Amazon" && tag) { shop.url.searchParams.set("tag", tag); return shop.url.href; }
-  if (shop.name === "Myntra" && myntra?.startsWith("https://")) return myntra + encodeURIComponent(address);
-  return address;
+  const shop = shopOf(address), myntra = Deno.env.get("MYNTRA_AFFILIATE_PREFIX");
+  if (shop?.name === "Myntra" && myntra?.startsWith("https://")) return myntra + encodeURIComponent(address);
+  return tagLink(address, amazonTag());
 }
 
 export type Found = { title: string; brand: string; price: number | null; url: string; image: string; store: string; asin?: string };

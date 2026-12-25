@@ -2,15 +2,17 @@
 // with a picture it describes the product the same way wardrobe photos are described.
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { askOpenAI, CATEGORIES, claim, type Ctx, cut, list, maybe, obj, ok, Problem, serve, str, uuid } from "../_shared/common.ts";
-import { canSearch, type Found, onAmazon, onMyntra, pictureFrom, shopOf } from "../_shared/shops.ts";
+import { amazonProduct, isShort } from "../_shared/links.js";
+import { affiliate, canSearch, type Found, onAmazon, onMyntra, pictureFrom, shopOf } from "../_shared/shops.ts";
 
 const plain = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&quot;/g, '"').replace(/&#x27;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const MAX_PAGE = 2_000_000, MAX_PICTURE = 6_000_000;
 
 /** Opens an address, following redirects only while they stay on shops we know. */
-async function open(address: string, allowed: (a: string) => boolean): Promise<Response | null> {
+async function open(address: string, allowed: (a: string) => boolean, passed: string[] = []): Promise<Response | null> {
   for (let hop = 0; hop < 4; hop++) {
     if (!allowed(address)) return null;
+    passed.push(address);
     const res = await fetch(address, { redirect: "manual", signal: AbortSignal.timeout(7_000), headers: { "User-Agent": "ModoLinkPreview/1.0", Accept: "text/html,image/*" } });
     if (res.status < 300 || res.status > 399) return res.ok ? res : null;
     await res.body?.cancel();
@@ -36,13 +38,18 @@ function nameFrom(u: URL): string {
   return cut((parts.sort((a, b) => b.length - a.length)[0] ?? "").replace(/[-_]+/g, " ").replace(/\.html?$/, ""), 120);
 }
 
+/** The link to keep for a product: for Amazon, its own plain page with the owner's tag, whoever's link was pasted. */
+const keep = (address: string, name = "") => shopOf(address)?.name !== "Amazon" ? address
+  : affiliate(isShort(address) && name ? `https://www.amazon.in/s?k=${encodeURIComponent(name)}` : amazonProduct(address) ?? address);
+
 async function lookUp({ admin, userId, body }: Ctx) {
   const address = cut(body.url, 2000), shop = shopOf(address);
   if (!shop) throw new Problem("We can read links from Myntra, Amazon, AJIO, Flipkart, H&M, Zara and a few other shops. For anything else, add a screenshot.");
   const out = { url: address, store: shop.name, title: nameFrom(shop.url), brand: "", price: null as number | null, image: null as string | null };
-  let picture: string | null = null;
+  let picture: string | null = null, last = shop.url;
+  const passed: string[] = [];
   try {
-    const page = await open(address, (a) => shopOf(a) !== null);
+    const page = await open(address, (a) => shopOf(a) !== null, passed);
     const html = page && /html/.test(page.headers.get("content-type") ?? "") ? new TextDecoder().decode(await read(page, MAX_PAGE) ?? new Uint8Array()) : "";
     const meta = (name: string) => {
       const tag = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${name}["'][^>]*>`, "i"))?.[0];
@@ -61,10 +68,12 @@ async function lookUp({ admin, userId, body }: Ctx) {
     out.price = Math.round(Number(String(offer?.price ?? offer?.lowPrice ?? meta("product:price:amount")).replace(/,/g, ""))) || null;
     picture = image ? pictureFrom(new URL(image, address).href, shop) : null;
   } catch (e) { console.error("Link preview", shop.name, (e as Error).name); }
+  // A short link shows its real address only once it has been followed, even if the shop then refuses the page.
+  if (shop.name === "Amazon" && passed.length) { last = new URL(passed.at(-1)!); out.url = keep(last.href); if (!out.title) out.title = nameFrom(last); }
 
   let found: Found | undefined;
   if (!picture && canSearch() && ["Amazon", "Myntra"].includes(shop.name)) {
-    const asin = shop.url.pathname.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/)?.[1];
+    const asin = amazonProduct(last.href)?.slice(-10);
     if (shop.name === "Myntra" ? out.title : asin) {
       await claim(admin, userId, "shop");
       if (asin) found = (await onAmazon(asin)).find((r) => r.asin === asin);
@@ -123,7 +132,7 @@ async function describe({ admin, userId, body }: Ctx) {
   const x = fit(Math.min(a.box.x1, a.box.x2), w), y = fit(Math.min(a.box.y1, a.box.y2), h), bw = fit(Math.max(a.box.x1, a.box.x2), w) - x, bh = fit(Math.max(a.box.y1, a.box.y2), h) - y;
   const given = Math.round(Number(body.price)), price = given > 0 && given < 1e8 ? given : a.price > 0 && a.price < 1e8 ? a.price : null;
   return ok(await admin.from("products").insert({
-    id, user_id: userId, url: shop ? url : "", store: shop?.name ?? "", brand: cut(body.brand || a.brand, 80), price,
+    id, user_id: userId, url: shop ? keep(url, `${cut(body.brand || a.brand, 40)} ${cut(a.title, 80)}`.trim()) : "", store: shop?.name ?? "", brand: cut(body.brand || a.brand, 80), price,
     title: cut(a.title, 80) || "Untitled product", description: cut(a.description, 800), category: a.category, type: cut(a.type, 60), colour: cut(a.colour, 60),
     pattern: cut(a.pattern, 60), fabric: cut(a.fabric, 60), season: a.season, occasion: a.occasion,
     tags: [...new Set((a.tags as string[]).map((t) => cut(t, 30).toLowerCase()).filter(Boolean))].slice(0, 8),

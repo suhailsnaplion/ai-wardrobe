@@ -27,8 +27,11 @@ title, description and tags, spotting repeats, choosing outfits, and picturing a
 2. **OpenAI key.** In Supabase, open Edge Functions > Secrets and add `OPENAI_API_KEY`. It goes nowhere else.
 3. **Connect the site.** Put the project URL and *publishable* key in `docs/js/config.js`. Both are safe to publish.
 4. **GitHub Pages.** Push to `main`, then Settings > Pages > Deploy from a branch > `main` and `/docs`.
-5. **Login links.** In Supabase, open Authentication > URL Configuration. Set the Site URL to the Pages address, and
-   add it to the redirect URLs.
+5. **Login links.** In Supabase, open Authentication > URL Configuration. Set the Site URL to
+   `https://getmodo.vercel.app/` (the same address as `SITE_URL` in `docs/js/config.js`). Under Redirect URLs add
+   `https://getmodo.vercel.app/**` and, for local work, `http://127.0.0.1:54380/**`. Remove any `github.io` address.
+   Optional: links that also work when opened in another browser. In Authentication > Emails, point the button of each
+   template at `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=signup` (`recovery` for the password reset email).
 
 Optional secrets, next to the OpenAI key:
 
@@ -42,7 +45,6 @@ Optional secrets, next to the OpenAI key:
 | `DAILY_PHOTO_LIMIT` | 60 | Photos read per person per day |
 | `DAILY_SUGGEST_LIMIT` | 20 | Outfit requests per person per day |
 | `DAILY_TOTAL_LIMIT` | 300 | Photos and outfit requests per day for everyone together |
-| `DAILY_LOOK_LIMIT` | 10 | Model pictures per person per day |
 | `DAILY_TOTAL_LOOK_LIMIT` | 50 | Model pictures per day for everyone together |
 
 | `DAILY_STYLE_LIMIT` | 40 | Stylist's notes, gap analyses and written verdicts per person per day |
@@ -50,7 +52,10 @@ Optional secrets, next to the OpenAI key:
 | `SERPAPI_KEY` | none | Finds real Myntra and Amazon products (serpapi.com). Without it, people get search links |
 | `DAILY_SHOP_LIMIT` | 12 | Product searches per person per day |
 | `DAILY_TOTAL_SHOP_LIMIT` | 30 | Product searches per day for everyone together |
-| `AMAZON_AFFILIATE_TAG` | none | Added to Amazon links |
+| `AMAZON_AFFILIATE_TAG` | none | Put on every Amazon link |
+| `ADMIN_EMAIL` | none | Where upgrade requests are emailed |
+| `RESEND_API_KEY` | none | Sends those emails, from resend.com. Without it, requests are still saved |
+| `EMAIL_FROM` | Resend's test sender | The sender, once you have verified a domain with Resend |
 | `MYNTRA_AFFILIATE_PREFIX` | none | A link-wrapping address from an affiliate network, put in front of Myntra links |
 
 Anyone who signs up spends your OpenAI credit, up to these limits. Set a monthly budget in OpenAI too.
@@ -87,3 +92,13 @@ Browsers keep old copies of files for a while. After changing anything in `docs/
 ## Never commit
 
 Photos and secret keys. `.gitignore` blocks image files and `.env` files.
+
+## Picture limits and upgrades
+
+Edit these in Supabase's table editor. Changes apply at once, with no code change.
+
+- `plans`: each plan's `look_limit` (model pictures in any 24 hours), `price_text` and `about`. Add rows for more tiers; a higher `position` is offered as an upgrade.
+- `user_limits`: one person's plan. `look_limit` here, when filled in, wins over the plan.
+- `upgrade_requests`: who asked, when, and for what. After changing someone's `plan_id`, set `status` to `upgraded` so they can ask again later.
+
+Only pictures that work are counted. `DAILY_TOTAL_LOOK_LIMIT` still caps everyone together, so raise it as people upgrade.

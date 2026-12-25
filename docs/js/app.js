@@ -1,10 +1,10 @@
-import { allUrls, cutOut, explain, forecast, hashFile, loadAll, lookFiles, ok, photoUrls, ready, run, savePhoto, sb } from "./api.js?v=20261225j";
-import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225j";
-import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225j";
+import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261225k";
+import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225k";
+import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225k";
 
 Object.assign(views, styleViews);
 const $ = (q) => document.querySelector(q);
-const fresh = () => ({ screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], cutouts: {}, products: [], report: null, style: freshStyle(), urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, dressing: [], uploading: null, weather: null, profile: null, uid: null });
+const fresh = () => ({ screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], cutouts: {}, products: [], report: null, style: freshStyle(), urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, dressing: [], uploading: null, weather: null, profile: null, account: null, uid: null });
 let shown = "", S = fresh(), lastFocus = null, linksAt = 0, working = false, recovering = false;
 const NO_NAV = ["setup", "welcome", "auth", "checkEmail", "newPassword", "onboarding", "closet", "celebration"];
 
@@ -22,7 +22,9 @@ function render() {
   nav.hidden = NO_NAV.includes(S.screen);
   document.body.classList.toggle("no-nav", nav.hidden);
   $("#landing-nav").hidden = S.screen !== "welcome";
-  nav.querySelectorAll("[data-go]").forEach((b) => {
+  $("#account").hidden = nav.hidden;
+  $("#avatar").textContent = (S.profile?.name || S.email || "?").trim()[0]?.toUpperCase() ?? "?";
+  document.querySelectorAll("#nav [data-go], #account-menu [data-go]").forEach((b) => {
     const on = b.dataset.go === (["combos", "gaps", "check", "product"].includes(S.screen) ? "style" : S.screen);
     b.classList.toggle("active", on);
     on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
@@ -55,6 +57,13 @@ function closeModal() {
   $("#modal-root").innerHTML = "";
   if (lastFocus?.isConnected) lastFocus.focus();
 }
+/** Opens or closes the menu behind the round picture at the top. */
+function menu(open, back) {
+  if ($("#account-menu").hidden === !open) return;
+  $("#account-menu").hidden = !open;
+  $("#account-button").setAttribute("aria-expanded", open);
+  if (back) $("#account-button").focus();
+}
 /** Runs an action, showing a readable message if it fails. */
 async function attempt(fn) {
   try { return await fn(); } catch (e) { console.error(e); toast(explain(e)); }
@@ -84,8 +93,20 @@ async function enter(session) {
   } else S.screen = "home";
   render();
   loadWeather();
+  loadAccount();
   readPhotos();
   watchPhotos();
+}
+/** Someone's picture allowance and plan. The server decides both; this is only for showing them. */
+async function loadAccount() {
+  const uid = S.uid;
+  try {
+    const a = await run("account", { task: "status" });
+    if (S.uid !== uid) return;
+    S.account = a;
+    useTag(a.amazon_tag);
+    refresh();
+  } catch (e) { console.error(e); }                                // the rest of the app works without it
 }
 async function loadWeather() {
   const uid = S.uid;
@@ -95,7 +116,14 @@ async function loadWeather() {
   if (S.screen === "home") render();
 }
 async function start() {
+  if (moved) return;                                               // on the way to the real address
   if (!ready) { S.screen = "setup"; return render(); }
+  // Email links can carry a one-time token instead of a code. Unlike a code, it works in any browser.
+  const q = new URLSearchParams(location.search), token = q.get("token_hash"), type = q.get("type"), code = q.has("code");
+  if (token && ["signup", "email", "recovery", "magiclink", "invite", "email_change"].includes(type)) {
+    history.replaceState(null, "", location.pathname);
+    void sb.auth.verifyOtp({ token_hash: token, type }).then(({ error }) => { if (error) toast("That email link has expired or was already used. Please ask for a new one."); });
+  }
   const problem = new URLSearchParams(location.search).get("error_description") || new URLSearchParams(location.hash.slice(1)).get("error_description");
   if (problem) {
     toast(/expired|invalid/i.test(problem) ? "That email link has expired. Please ask for a new one." : problem);
@@ -106,7 +134,15 @@ async function start() {
     setTimeout(() => attempt(async () => {
       if (event === "PASSWORD_RECOVERY") { recovering = true; S.email = session.user.email; return go("newPassword"); }
       if (session && session.user.id !== S.uid && !recovering) return await enter(session);
-      if (!session && (S.uid || event === "INITIAL_SESSION")) { S = fresh(); closeModal(); render(); }
+      if (!session && (S.uid || event === "INITIAL_SESSION")) {
+        S = fresh();
+        closeModal();
+        if (event !== "INITIAL_SESSION" || !code) return render();
+        // The link was opened in a different browser from the one it was asked for in.
+        history.replaceState(null, "", location.pathname);
+        Object.assign(S, { authMode: "login", notice: "If you were confirming your email, that's done: just log in. If you were resetting your password, ask for a new link here and open it in this browser." });
+        go("auth");
+      }
       if (event === "USER_UPDATED" && recovering) { recovering = false; await enter(session); }
     }), 0);
   });
@@ -242,9 +278,12 @@ async function dress(id, again) {
     if (["home", "results", "saved", "combos"].includes(S.screen) && !$("#modal-root").innerHTML) modal(modals.look(S, o));
     else toast(`"${o.title}" is ready to see on a model.`);
   } catch (e) {
-    if (S.uid === uid) { console.error(e); toast(explain(e)); }
+    if (S.uid === uid) {
+      console.error(e);
+      if (e.code === "look_limit") { if (S.account) S.account.quota = e.quota; modal(modals.limit(S, e.quota)); } else toast(explain(e));
+    }
   } finally {
-    if (S.uid === uid) { S.dressing = S.dressing.filter((x) => x !== id); refresh(); }
+    if (S.uid === uid) { S.dressing = S.dressing.filter((x) => x !== id); refresh(); void loadAccount(); }
   }
 }
 
@@ -290,6 +329,11 @@ const actions = {
   "save-profile": async () => {
     await saveProfile({ ...readProfile(), colours: S.profile.colours, styles: S.profile.styles });
     toast("Profile updated.");
+  },
+  upgrade: async () => {
+    if (!S.account) await loadAccount();
+    if (!S.account) throw new Error("We couldn't load the plans. Please try again.");
+    modal(S.account.asked ? modals.upgraded() : modals.upgrade(S));
   },
   logout: async () => { ok({ error: (await sb.auth.signOut({ scope: "local" })).error }); },
   "delete-account": () => modal(modals.remove()),
@@ -375,6 +419,7 @@ const clicks = {
   },
   removeWish: async (v) => { ok(await sb.from("wishlist").delete().eq("id", v)); S.wishlist = S.wishlist.filter((w) => w.id !== v); render(); },
   close: () => closeModal(),
+  menu: () => menu($("#account-menu").hidden),
 };
 function nextDouble(text) {
   render();
@@ -389,15 +434,21 @@ const forms = {
     S.email = $("#auth-email").value.trim();
     const email = S.email;
     if (S.authMode === "login") return ok(await sb.auth.signInWithPassword({ email, password }));
-    const { user, session } = ok(await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } }));
+    const { user, session } = ok(await sb.auth.signUp({ email, password, options: { emailRedirectTo: home } }));
     if (user && !session) go("checkEmail");
   },
   "forgot-form": async () => {
-    ok(await sb.auth.resetPasswordForEmail($("#forgot-email").value.trim(), { redirectTo: location.origin + location.pathname }));
+    ok(await sb.auth.resetPasswordForEmail($("#forgot-email").value.trim(), { redirectTo: home }));
     closeModal();
     toast("If that email has an account, a reset link is on its way.");
   },
   "password-form": async () => { ok(await sb.auth.updateUser({ password: $("#new-password").value })); toast("Password saved."); },
+  "upgrade-form": async () => {
+    const { asked } = await run("account", { task: "upgrade", plan: document.querySelector("[name=plan]:checked")?.value });
+    S.account.asked = asked;
+    modal(modals.upgraded());
+    if (S.screen === "profile") $(".allowance button")?.replaceWith(Object.assign(document.createElement("p"), { className: "asked", textContent: "✓ Upgrade requested" }));
+  },
   "delete-form": async () => {
     await run("delete-account", { confirm: "DELETE" });
     closeModal();
@@ -420,6 +471,7 @@ const style = styleActions({ state: () => S, refresh, render, go, toast, modal, 
 Object.assign(forms, style.forms);
 
 document.addEventListener("click", async (e) => {
+  if (!e.target.closest("#account-button")) menu(false);
   if (e.target.closest(".app-header .brand") && S.screen !== "welcome") {
     e.preventDefault();
     if (S.profile?.onboarded) go("home");
@@ -457,6 +509,7 @@ document.addEventListener("input", (e) => {
   style.typed(e);
 });
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("#account-menu").hidden) return menu(false, true);
   if (!$("#modal-root").innerHTML) return;
   if (e.key === "Escape") return closeModal();
   if (e.key !== "Tab") return;

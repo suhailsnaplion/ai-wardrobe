@@ -8,3 +8,11 @@ verify_jwt = true
 verify_jwt = true
 [functions.try-on]
 verify_jwt = true
+[functions.stylist]
+verify_jwt = true
+[functions.check-product]
+verify_jwt = true
+[functions.shop]
+verify_jwt = true
+[functions.account]
+verify_jwt = true

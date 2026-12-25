@@ -1,0 +1,8 @@
+project_id = "ai-wardrobe"
+
+[functions.analyze-photo]
+verify_jwt = true
+[functions.suggest]
+verify_jwt = true
+[functions.delete-account]
+verify_jwt = true

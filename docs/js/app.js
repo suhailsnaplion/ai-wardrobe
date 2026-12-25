@@ -1,0 +1,414 @@
+import { explain, forecast, hashFile, loadAll, ok, photoUrls, ready, run, savePhoto, sb } from "./api.js";
+import { doubles, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js";
+
+const $ = (q) => document.querySelector(q);
+const fresh = () => ({ screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, uploading: null, weather: null, profile: null, uid: null });
+let S = fresh(), lastFocus = null, linksAt = 0, working = false, recovering = false;
+const NO_NAV = ["setup", "welcome", "auth", "checkEmail", "newPassword", "onboarding", "closet", "celebration"];
+
+function toast(text) {
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.textContent = text;
+  $("#toast-root").append(t);
+  setTimeout(() => t.remove(), 4500);
+}
+function render() {
+  const nav = $("#nav"), a = document.activeElement, keep = a?.id && $("#app").contains(a) ? { id: a.id, at: a.selectionStart } : null;
+  // Background work redraws the page, so hold on to anything half typed.
+  if ($("#plans")) S.draft = $("#plans").value;
+  nav.hidden = NO_NAV.includes(S.screen);
+  nav.querySelectorAll("[data-go]").forEach((b) => {
+    const on = b.dataset.go === S.screen;
+    b.classList.toggle("active", on);
+    on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
+  });
+  $("#app").innerHTML = `<section class="screen">${views[S.screen](S)}</section>`;
+  if (keep && $("#" + keep.id)) {
+    const n = $("#" + keep.id);
+    n.focus({ preventScroll: true });
+    if (keep.at != null) try { n.setSelectionRange(keep.at, keep.at); } catch { /* not a text field */ }
+  }
+}
+/** Redraw after background work, unless that would wipe a form being filled in. */
+const refresh = () => { if (S.screen !== "profile" && !(S.screen === "onboarding" && S.step < 3)) render(); };
+function go(screen) {
+  if (S.screen === "home" && $("#plans")) S.draft = $("#plans").value;
+  Object.assign(S, { screen, error: "" });
+  render();
+  scrollTo(0, 0);
+}
+function modal(html, wide) {
+  if (!$("#modal-root").innerHTML) lastFocus = document.activeElement;
+  $("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true" tabindex="-1">${html}</div></div>`;
+  $(".modal").focus();
+}
+function closeModal() {
+  $("#modal-root").innerHTML = "";
+  if (lastFocus?.isConnected) lastFocus.focus();
+}
+/** Runs an action, showing a readable message if it fails. */
+async function attempt(fn) {
+  try { return await fn(); } catch (e) { console.error(e); toast(explain(e)); }
+}
+const find = (list, id) => S[list].find((x) => x.id === id);
+async function change(table, id, values) {
+  const row = ok(await sb.from(table).update(values).eq("id", id).select().single());
+  Object.assign(find(table, id), row);
+  return row;
+}
+
+// ---------- signing in ----------
+async function enter(session) {
+  S = { ...fresh(), uid: session.user.id, email: session.user.email };
+  const uid = S.uid, all = await loadAll(uid);
+  if (S.uid !== uid || recovering) return;
+  Object.assign(S, all);
+  linksAt = Date.now();
+  if (!S.profile.onboarded) {
+    S.step = !S.profile.name ? 1 : 3;
+    S.screen = S.items.length ? "closet" : "onboarding";
+  } else S.screen = "home";
+  render();
+  loadWeather();
+  readPhotos();
+  watchPhotos();
+}
+async function loadWeather() {
+  const uid = S.uid;
+  const w = await forecast(S.profile.city);
+  if (S.uid !== uid) return;
+  S.weather = w?.length === 4 ? w : null;
+  if (S.screen === "home") render();
+}
+async function start() {
+  if (!ready) { S.screen = "setup"; return render(); }
+  const problem = new URLSearchParams(location.search).get("error_description") || new URLSearchParams(location.hash.slice(1)).get("error_description");
+  if (problem) {
+    toast(/expired|invalid/i.test(problem) ? "That email link has expired. Please ask for a new one." : problem);
+    history.replaceState(null, "", location.pathname);
+  }
+  sb.auth.onAuthStateChange((event, session) => {
+    // Supabase asks that no other calls are made inside this callback, so wait a moment.
+    setTimeout(() => attempt(async () => {
+      if (event === "PASSWORD_RECOVERY") { recovering = true; S.email = session.user.email; return go("newPassword"); }
+      if (session && session.user.id !== S.uid && !recovering) return await enter(session);
+      if (!session && (S.uid || event === "INITIAL_SESSION")) { S = fresh(); closeModal(); render(); }
+      if (event === "USER_UPDATED" && recovering) { recovering = false; await enter(session); }
+    }), 0);
+  });
+}
+
+// ---------- photos ----------
+async function upload(files) {
+  let done = 0, repeats = 0;
+  for (const f of files) {
+    S.uploading = `${++done} of ${files.length}…`;
+    render();
+    await attempt(async () => {
+      const hash = await hashFile(f);
+      if (S.photos.some((p) => p.hash === hash)) { repeats++; return; }
+      const { photo, url } = await savePhoto(S.uid, f, hash);
+      S.photos.push(photo);
+      S.urls[photo.id] = url;
+      readPhotos();
+    });
+  }
+  S.uploading = null;
+  render();
+  if (repeats) toast(repeats === 1 ? "Same fit alert! That photo is already in your wardrobe." : `${repeats} photos were already in your wardrobe.`);
+}
+/** Sends waiting photos to be read, one at a time so each can be compared with the last. */
+async function readPhotos() {
+  if (working) return;
+  working = true;
+  const uid = S.uid;
+  try {
+    for (let p; S.uid === uid && (p = S.photos.find((x) => x.status === "uploaded"));) {
+      p.status = "analysing";
+      refresh();
+      try {
+        await run("analyze-photo", { photo_id: p.id });
+      } catch (e) {
+        Object.assign(p, { status: "failed", error: explain(e) });
+      }
+      if (S.uid !== uid) break;
+      await attempt(async () => {
+        const row = ok(await sb.from("photos").select("*").eq("id", p.id).maybeSingle());
+        if (row) Object.assign(p, row, row.status === "uploaded" ? { status: "failed", error: p.error || "This photo couldn't be read." } : {});
+        const items = ok(await sb.from("items").select("*").eq("photo_id", p.id));
+        S.items = S.items.filter((i) => i.photo_id !== p.id).concat(items);
+      });
+      refresh();
+    }
+  } finally { working = false; }
+}
+/** Checks on photos that were being read when the page was last closed. */
+async function watchPhotos() {
+  const uid = S.uid;
+  const old = S.photos.filter((p) => p.status === "analysing");
+  while (old.length) {
+    await new Promise((r) => setTimeout(r, 5000));
+    if (S.uid !== uid) return;
+    for (const p of [...old]) {
+      const row = await attempt(async () => ok(await sb.from("photos").select("*").eq("id", p.id).maybeSingle()));
+      if (S.uid !== uid) return;
+      const stuck = row?.status === "analysing" && Date.now() - new Date(row.started_at) > 4 * 60_000;
+      if (row?.status === "analysing" && !stuck) continue;
+      if (row === undefined) continue;                              // offline, so ask again shortly
+      old.splice(old.indexOf(p), 1);
+      if (!row) continue;
+      const items = ok(await sb.from("items").select("*").eq("photo_id", p.id));
+      Object.assign(p, row, stuck ? { status: "uploaded" } : {});   // the server lets a stuck photo be read again
+      S.items = S.items.filter((i) => i.photo_id !== p.id).concat(items);
+      refresh();
+    }
+    readPhotos();
+  }
+}
+async function removePhoto(p) {
+  const n = S.items.filter((i) => i.photo_id === p.id).length;
+  if (!confirm(n ? `Remove this photo and its ${n} catalogue ${n === 1 ? "item" : "items"}?` : "Remove this photo?")) return;
+  ok(await sb.storage.from("wardrobe").remove([p.path]));
+  ok(await sb.from("photos").delete().eq("id", p.id));
+  S.photos = S.photos.filter((x) => x !== p);
+  S.items = ok(await sb.from("items").select("*").order("created_at"));
+  render();
+}
+async function retry(list) {
+  for (const p of list) Object.assign(p, { status: "uploaded", error: null });
+  render();
+  await readPhotos();
+}
+
+// ---------- outfits ----------
+async function suggest(kind, request) {
+  S.busy = kind;
+  render();
+  try {
+    const days = [1, 2, 3].map((n) => ({ date: iso(n), weather: S.weather?.[n].text ?? "" }));
+    const r = await run("suggest", { kind, request, days });
+    S.outfits.unshift(...r.outfits);
+    S.busy = null;
+    if (kind === "plan") {
+      S.profile = ok(await sb.from("profiles").select("*").eq("id", S.uid).single());
+      if (r.note) toast(r.note);
+      if (S.screen === "home") render();
+    } else {
+      Object.assign(S, { batch: r.outfits[0].batch, note: r.note, draft: "" });
+      if ($("#plans")) $("#plans").value = "";
+      go("results");
+    }
+  } catch (e) { toast(explain(e)); } finally {
+    if (S.busy) { S.busy = null; refresh(); }
+  }
+}
+
+function readProfile() {
+  const age = $("#age").value ? Number($("#age").value) : null;
+  const v = { name: $("#name").value.trim(), age, gender: $("#gender").value, city: $("#city").value.trim() };
+  if (!v.name) throw new Error("Please add your name.");
+  if (age !== null && !(Number.isInteger(age) && age >= 13 && age <= 100)) throw new Error("Age must be between 13 and 100.");
+  return v;
+}
+async function saveProfile(values) {
+  const city = S.profile.city;
+  S.profile = ok(await sb.from("profiles").update(values).eq("id", S.uid).select().single());
+  if (S.profile.city !== city) loadWeather();
+}
+
+const actions = {
+  welcome: () => go("welcome"),
+  signup: () => { S.authMode = "signup"; go("auth"); },
+  login: () => { S.authMode = "login"; go("auth"); },
+  forgot: () => modal(modals.forgot(S)),
+  back: () => { S.step--; go("onboarding"); },
+  next: async () => {
+    if (S.step === 1) await saveProfile(readProfile());
+    if (S.step === 2) await saveProfile({ colours: S.profile.colours, styles: S.profile.styles });
+    if (S.step === 3) return go("closet");
+    S.step++;
+    go("onboarding");
+  },
+  "more-photos": () => { S.step = 3; go("onboarding"); },
+  celebrate: async () => { await saveProfile({ onboarded: true }); go("celebration"); },
+  "plan-days": () => suggest("plan", ""),
+  "style-plans": () => {
+    const v = $("#plans").value.trim();
+    return v ? suggest("occasion", v) : toast("Please describe your plans first.");
+  },
+  wishlist: async () => {
+    const m = S.profile.missing_piece;
+    if (!S.wishlist.some((w) => w.name === m.name)) S.wishlist.push(ok(await sb.from("wishlist").insert({ name: m.name, reason: m.reason }).select().single()));
+    toast(`${m.name} is on your wishlist.`);
+  },
+  "retry-all": () => retry(S.photos.filter((p) => p.status === "failed")),
+  "save-profile": async () => {
+    await saveProfile({ ...readProfile(), colours: S.profile.colours, styles: S.profile.styles });
+    toast("Profile updated.");
+  },
+  logout: async () => { ok({ error: (await sb.auth.signOut({ scope: "local" })).error }); },
+  "delete-account": () => modal(modals.remove()),
+};
+
+// Buttons carry one data attribute that names what they do.
+const clicks = {
+  action: (v) => actions[v]?.(),
+  go: (v) => go(v),
+  open: (v) => { S.batch = v; S.note = null; go("results"); },
+  category: (v) => { S.category = v; render(); },
+  toggle: (k, b) => {
+    const v = b.dataset.value, l = S.profile[k];
+    S.profile[k] = l.includes(v) ? l.filter((x) => x !== v) : [...l, v];
+    b.classList.toggle("active");
+    b.setAttribute("aria-pressed", S.profile[k].includes(v));
+  },
+  plan: (v) => { $("#plans").value = `I have a ${v.toLowerCase()} ${v === "Office" ? "day" : v === "Travel" ? "day" : v === "Date" ? "night" : "to go to"} coming up. Suggest an outfit.`; $("#plans").focus(); },
+  item: (v) => modal(modals.item(S, find("items", v)), true),
+  edit: (v) => modal(modals.edit(S, find("items", v))),
+  colour: (v) => { $("#e-colour").value = v; },
+  delete: async (v) => {
+    if (!confirm("Remove this item from your catalogue?")) return;
+    ok(await sb.from("items").delete().eq("id", v));
+    S.items = S.items.filter((i) => i.id !== v && i.duplicate_of !== v);
+    render();
+  },
+  retry: (v) => retry([find("photos", v)]),
+  removePhoto: (v) => removePhoto(find("photos", v)),
+  who: (v) => modal(modals.who(S, find("photos", v)), true),
+  me: async (v, b) => {
+    const p = find("photos", b.dataset.photo), n = Number(v);
+    const theirs = S.items.filter((i) => i.photo_id === p.id && i.waiting && i.person_number !== null && i.person_number !== n).map((i) => i.id);
+    if (theirs.length) ok(await sb.from("items").delete().in("id", theirs));
+    ok(await sb.from("items").update({ waiting: false }).eq("photo_id", p.id));
+    S.items = S.items.filter((i) => !theirs.includes(i.id));
+    S.items.forEach((i) => { if (i.photo_id === p.id) i.waiting = false; });
+    await change("photos", p.id, { me: n });
+    render();
+    const next = waitingPhotos(S)[0];
+    next ? modal(modals.who(S, next), true) : closeModal();
+  },
+  double: (v) => modal(modals.double(S, find("items", v))),
+  same: async (v) => {
+    const i = find("items", v);
+    // Anything already matched to this item moves to the one we keep.
+    ok(await sb.from("items").update({ duplicate_of: i.possible_duplicate_of }).eq("duplicate_of", i.id));
+    S.items.forEach((x) => { if (x.duplicate_of === i.id) x.duplicate_of = i.possible_duplicate_of; });
+    await change("items", v, { duplicate_of: i.possible_duplicate_of, possible_duplicate_of: null });
+    nextDouble("Matched. We'll count it once.");
+  },
+  different: async (v) => { await change("items", v, { possible_duplicate_of: null }); nextDouble("Kept as two items."); },
+  unmatch: async (v) => { await change("items", v, { duplicate_of: null }); closeModal(); render(); toast("Separated into two items."); },
+  up: async (v) => { const o = find("outfits", v), on = o.feedback !== "up"; await change("outfits", v, { feedback: on ? "up" : null, feedback_note: null }); render(); if (on) toast("Great choice. Noted."); },
+  down: (v) => modal(modals.down(find("outfits", v))),
+  reason: (_, b) => { const on = b.classList.toggle("active"); b.setAttribute("aria-pressed", on); },
+  sendDown: async (v) => {
+    const why = [...document.querySelectorAll("[data-reason].active")].map((b) => b.dataset.reason).concat($("#why").value.trim()).filter(Boolean).join("; ");
+    await change("outfits", v, { feedback: "down", feedback_note: why.slice(0, 300) });
+    closeModal();
+    render();
+    toast("Got it, we'll learn your vibe.");
+  },
+  save: async (v) => { const o = await change("outfits", v, { saved: !find("outfits", v).saved }); render(); toast(o.saved ? "Outfit saved." : "Removed from saved."); },
+  wear: async (v) => {
+    const o = find("outfits", v), on = o.for_date ?? iso();
+    ok(await sb.from("wears").upsert({ outfit_id: v, item_ids: pieces(S, o).map((i) => i.id), worn_on: on }, { onConflict: "user_id,outfit_id,worn_on" }));
+    toast("Looking good. We'll suggest something different next time.");
+  },
+  swap: (v) => modal(modals.swap(S, find("outfits", v))),
+  swapOut: (v, b) => modal(modals.swapIn(S, find("outfits", b.dataset.outfit), find("items", v))),
+  swapIn: async (v, b) => {
+    const o = find("outfits", b.dataset.outfit), old = b.dataset.old;
+    // The outfit may still list an item that was since matched to this one.
+    const isOld = (id) => id === old || find("items", id)?.duplicate_of === old;
+    await change("outfits", o.id, { item_ids: o.item_ids.map((id) => isOld(id) ? v : id).filter((id, n, all) => all.indexOf(id) === n) });
+    closeModal();
+    render();
+    toast("Item swapped.");
+  },
+  removeWish: async (v) => { ok(await sb.from("wishlist").delete().eq("id", v)); S.wishlist = S.wishlist.filter((w) => w.id !== v); render(); },
+  close: () => closeModal(),
+};
+function nextDouble(text) {
+  render();
+  toast(text);
+  const next = doubles(S)[0];
+  next ? modal(modals.double(S, next)) : closeModal();
+}
+
+const forms = {
+  "auth-form": async () => {
+    const password = $("#auth-password").value;
+    S.email = $("#auth-email").value.trim();
+    const email = S.email;
+    if (S.authMode === "login") return ok(await sb.auth.signInWithPassword({ email, password }));
+    const { user, session } = ok(await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } }));
+    if (user && !session) go("checkEmail");
+  },
+  "forgot-form": async () => {
+    ok(await sb.auth.resetPasswordForEmail($("#forgot-email").value.trim(), { redirectTo: location.origin + location.pathname }));
+    closeModal();
+    toast("If that email has an account, a reset link is on its way.");
+  },
+  "password-form": async () => { ok(await sb.auth.updateUser({ password: $("#new-password").value })); toast("Password saved."); },
+  "delete-form": async () => {
+    await run("delete-account", { confirm: "DELETE" });
+    closeModal();
+    await sb.auth.signOut({ scope: "local" });
+    toast("Your account and photos have been deleted.");
+  },
+  "edit-form": async (f) => {
+    const v = (id) => $("#e-" + id).value.trim(), many = (id) => [...document.querySelectorAll(`[name=e-${id}]:checked`)].map((x) => x.value);
+    const tags = [...new Set(v("tags").split(",").map((t) => t.trim().toLowerCase().slice(0, 30)).filter(Boolean))].slice(0, 12);
+    if (!v("title")) throw new Error("Please add a title.");
+    // Saving means the user has looked it over, so the "please check" note goes.
+    await change("items", f.dataset.id, { title: v("title"), colour: v("colour"), category: v("category"), type: v("type"), pattern: v("pattern"), fabric: v("fabric"), description: v("description"), tags, season: many("season"), occasion: many("occasion"), unsure_fields: [], unsure_note: null });
+    closeModal();
+    render();
+    toast("Item updated.");
+  },
+};
+
+document.addEventListener("click", async (e) => {
+  if (e.target.classList?.contains("modal-backdrop")) return closeModal();
+  const b = e.target.closest("button");
+  if (!b || b.disabled) return;
+  const key = Object.keys(b.dataset).find((k) => clicks[k]);
+  if (!key) return;
+  await attempt(async () => {
+    // Swallow double taps while a save is under way.
+    if (b.dataset.busy) return;
+    b.dataset.busy = "1";
+    try { await clicks[key](b.dataset[key], b); } finally { delete b.dataset.busy; }
+  });
+});
+document.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target, b = f.querySelector("button:not([type=button])");
+  if (b.disabled || !forms[f.id]) return;
+  b.disabled = true;
+  try { S.error = ""; await forms[f.id](f); } catch (x) {
+    console.error(x);
+    if (["auth-form", "password-form"].includes(f.id)) { S.error = explain(x); render(); } else toast(explain(x));
+  } finally { b.disabled = false; }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "files" && e.target.files.length) upload([...e.target.files]);
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id === "wardrobe-search") { S.search = e.target.value; render(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (!$("#modal-root").innerHTML) return;
+  if (e.key === "Escape") return closeModal();
+  if (e.key !== "Tab") return;
+  const f = [...$(".modal").querySelectorAll("button,input,select,textarea")].filter((x) => !x.disabled);
+  if (e.shiftKey && (document.activeElement === f[0] || document.activeElement === $(".modal"))) { e.preventDefault(); f.at(-1).focus(); }
+  else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+});
+// Private photo links expire after an hour, so renew them when someone comes back.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !S.uid || Date.now() - linksAt < 45 * 60_000) return;
+  attempt(async () => { S.urls = await photoUrls(S.photos); linksAt = Date.now(); refresh(); });
+});
+start();

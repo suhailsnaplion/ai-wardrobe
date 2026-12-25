@@ -1,0 +1,19 @@
+# Private: never commit photos, results or keys
+/test-photos/
+/old-local-version/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+# Any photo anywhere
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[pP][nN][gG]
+*.[hH][eE][iI][cC]
+*.[hH][eE][iI][fF]
+*.[wW][eE][bB][pP]
+node_modules/
+/supabase/.temp/
+/supabase/.branches/
+.DS_Store

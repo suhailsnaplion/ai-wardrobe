@@ -1,0 +1,116 @@
+// Everything that talks to Supabase or the weather service.
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js";
+
+export const ready = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
+export const sb = ready
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { auth: { flowType: "pkce" } })
+  : null;
+
+export function ok({ data, error }) {
+  if (error) throw error;
+  return data;
+}
+
+/** Turns any error into one plain sentence. */
+export function explain(e) {
+  const m = e?.message || String(e);
+  if (/invalid login credentials/i.test(m)) return "That email and password don't match.";
+  if (/email not confirmed/i.test(m)) return "Please open the confirmation link in your email first.";
+  if (/already registered/i.test(m)) return "There's already an account with this email. Try logging in.";
+  if (/rate limit/i.test(m)) return "Too many tries. Please wait a while and try again.";
+  if (/failed to fetch|networkerror|load failed/i.test(m)) return "We couldn't connect. Check your internet and try again.";
+  return m;
+}
+
+/** Calls one of our server functions and surfaces its own message when it fails. */
+export async function run(name, body) {
+  const { data, error } = await sb.functions.invoke(name, { body });
+  if (!error) return data;
+  const info = await error.context?.json?.().catch(() => null);
+  throw new Error(info?.error || explain(error));
+}
+
+export async function loadAll(uid) {
+  const [profile, photos, items, outfits, wishlist] = await Promise.all([
+    sb.from("profiles").select("*").eq("id", uid).single().then(ok),
+    sb.from("photos").select("*").order("created_at").then(ok),
+    sb.from("items").select("*").order("created_at").then(ok),
+    sb.from("outfits").select("*").order("created_at", { ascending: false }).limit(200).then(ok),
+    sb.from("wishlist").select("*").then(ok),
+  ]);
+  return { profile, photos, items, outfits, wishlist, urls: await photoUrls(photos) };
+}
+
+/** Private photos need temporary links. These last an hour. */
+export async function photoUrls(photos) {
+  const urls = {};
+  for (let i = 0; i < photos.length; i += 100) {
+    const part = photos.slice(i, i + 100);
+    const links = ok(await sb.storage.from("wardrobe").createSignedUrls(part.map((p) => p.path), 3600));
+    links.forEach((l, n) => { if (l.signedUrl) urls[part[n].id] = l.signedUrl; });
+  }
+  return urls;
+}
+
+export async function hashFile(file) {
+  const d = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Shrinks a photo to 1600px and re-saves it, which also removes its location data. */
+export async function shrink(file) {
+  let bmp;
+  try {
+    bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    throw new Error(/hei[cf]/i.test(file.type + file.name)
+      ? `This browser can't open ${file.name}. Use Safari, or save the photo as JPG first.`
+      : `We couldn't open ${file.name}. Is it a photo?`);
+  }
+  const s = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(bmp.width * s));
+  c.height = Math.max(1, Math.round(bmp.height * s));
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.88));
+  if (!blob) throw new Error(`We couldn't prepare ${file.name}.`);
+  return { blob, width: c.width, height: c.height };
+}
+
+export async function savePhoto(uid, file, hash) {
+  const { blob, width, height } = await shrink(file);
+  const id = crypto.randomUUID(), path = `${uid}/${id}.jpg`;
+  ok(await sb.storage.from("wardrobe").upload(path, blob, { contentType: "image/jpeg" }));
+  const { data, error } = await sb.from("photos")
+    .insert({ id, path, hash, name: file.name.slice(0, 200), width, height }).select().single();
+  if (error) {
+    await sb.storage.from("wardrobe").remove([path]);
+    throw error;
+  }
+  return { photo: data, url: URL.createObjectURL(blob) };
+}
+
+const SKY = [[0, "☀️", "Clear"], [2, "🌤️", "Partly sunny"], [3, "☁️", "Cloudy"], [48, "🌫️", "Foggy"], [57, "🌦️", "Drizzle"],
+  [67, "🌧️", "Rain"], [77, "❄️", "Snow"], [82, "🌧️", "Showers"], [86, "❄️", "Snow showers"], [99, "⛈️", "Thunderstorms"]];
+
+/** Today and the next three days, or null if the city or service can't be reached. */
+export async function forecast(city) {
+  if (!city) return null;
+  try {
+    const place = (await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(city)}`)).json()).results?.[0];
+    if (!place) return null;
+    const { daily: d } = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}` +
+      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4")).json();
+    return d.time.map((date, i) => {
+      const [, icon, label] = SKY.find(([max]) => d.weather_code[i] <= max) ?? SKY[2];
+      const hi = Math.round(d.temperature_2m_max[i]), lo = Math.round(d.temperature_2m_min[i]);
+      return { date, icon, label, hi, lo, text: `${label}, ${lo} to ${hi}°C, ${d.precipitation_probability_max[i] ?? 0}% chance of rain` };
+    });
+  } catch {
+    return null;
+  }
+}

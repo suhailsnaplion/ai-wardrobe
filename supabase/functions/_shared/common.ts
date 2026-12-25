@@ -1,0 +1,129 @@
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.121.0";
+
+const cors = {
+  "Access-Control-Allow-Origin": Deno.env.get("SITE_ORIGIN") ?? "*",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+/** An error whose message is safe and useful to show the user. */
+export class Problem extends Error {
+  constructor(message: string, public status = 400) {
+    super(message);
+  }
+}
+
+function serverKey(): string {
+  const named = Deno.env.get("SUPABASE_SECRET_KEYS");      // current projects
+  if (named) {
+    const key = JSON.parse(named).default;
+    if (key) return key;
+  }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;       // older projects
+}
+
+export type Ctx = { admin: SupabaseClient; userId: string; body: Record<string, unknown> };
+
+/** Handles CORS, checks who is calling, and turns errors into tidy replies. */
+export function serve(work: (ctx: Ctx) => Promise<unknown>) {
+  Deno.serve(async (req) => {
+    if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+    const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: cors });
+    try {
+      if (req.method !== "POST") throw new Problem("Use POST.", 405);
+      // This client skips the row rules, so every query below must filter by userId.
+      const admin = createClient(Deno.env.get("SUPABASE_URL")!, serverKey(), {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+      const { data } = token ? await admin.auth.getUser(token) : { data: { user: null } };
+      if (!data.user) throw new Problem("Please log in again.", 401);
+      const body = await req.json().catch(() => ({}));
+      return reply(await work({ admin, userId: data.user.id, body: body && typeof body === "object" ? body : {} }));
+    } catch (e) {
+      if (e instanceof Problem) return reply({ error: e.message }, e.status);
+      console.error(e);
+      return reply({ error: "Something went wrong on our side. Please try again." }, 500);
+    }
+  });
+}
+
+/** Throws on a database error, otherwise returns the data. */
+export function ok<T>(r: { data: T; error: unknown }): T {
+  if (r.error) throw r.error;
+  return r.data;
+}
+
+const limit = (name: string, fallback: number) => Number(Deno.env.get(name)) || fallback;
+
+export async function claim(admin: SupabaseClient, userId: string, kind: "photo" | "suggest"): Promise<number> {
+  const id = ok(await admin.rpc("claim_ai_call", {
+    p_user: userId,
+    p_kind: kind,
+    p_user_limit: kind === "photo" ? limit("DAILY_PHOTO_LIMIT", 60) : limit("DAILY_SUGGEST_LIMIT", 20),
+    p_total_limit: limit("DAILY_TOTAL_LIMIT", 300),
+  }));
+  if (!id) throw new Problem("You've reached today's limit. Please try again tomorrow.", 429);
+  return id as number;
+}
+
+type Content = { type: "input_text"; text: string } | { type: "input_image"; image_url: string; detail: "original" };
+
+/** One OpenAI request whose answer must match the given JSON schema. */
+export async function askOpenAI<T>(admin: SupabaseClient, usageId: number, o: {
+  name: string; schema: unknown; instructions: string; content: Content[];
+}): Promise<T> {
+  const key = Deno.env.get("OPENAI_API_KEY");
+  if (!key) throw new Problem("The OpenAI key hasn't been added to Supabase yet.", 503);
+  let res: Response;
+  try {
+    res = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(100_000),
+      body: JSON.stringify({
+        model: Deno.env.get("OPENAI_MODEL") ?? "gpt-6.1-terra",
+        store: false,
+        reasoning: { effort: "low" },
+        max_output_tokens: 12000,
+        instructions: o.instructions,
+        input: [{ role: "user", content: o.content }],
+        text: { format: { type: "json_schema", name: o.name, strict: true, schema: o.schema } },
+      }),
+    });
+  } catch (e) {
+    console.error("OpenAI unreachable", e);
+    throw new Problem("OpenAI took too long to answer. Please try again.", 504);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    console.error("OpenAI error", res.status, data?.error?.code, data?.error?.message);
+    if (res.status === 401) throw new Problem("OpenAI rejected the key saved in Supabase.", 503);
+    if (data?.error?.code === "insufficient_quota") throw new Problem("The OpenAI account has no credit left.", 503);
+    if (res.status === 429) throw new Problem("OpenAI is busy. Please try again in a minute.", 503);
+    throw new Problem("OpenAI couldn't process this. Please try again.", 502);
+  }
+  if (data?.usage) {
+    const { data: row } = await admin.from("ai_usage").select("input_tokens, output_tokens").eq("id", usageId).single();
+    await admin.from("ai_usage").update({
+      input_tokens: (row?.input_tokens ?? 0) + data.usage.input_tokens,
+      output_tokens: (row?.output_tokens ?? 0) + data.usage.output_tokens,
+    }).eq("id", usageId);
+  }
+  // deno-lint-ignore no-explicit-any
+  const parts = (data?.output ?? []).filter((x: any) => x.type === "message").flatMap((x: any) => x.content);
+  // deno-lint-ignore no-explicit-any
+  if (parts.some((p: any) => p.type === "refusal")) throw new Problem("OpenAI declined to look at this.", 422);
+  // deno-lint-ignore no-explicit-any
+  const text = parts.filter((p: any) => p.type === "output_text").map((p: any) => p.text).join("");
+  if (data?.status !== "completed" || !text) throw new Problem("OpenAI's answer was cut short. Please try again.", 502);
+  return JSON.parse(text) as T;
+}
+
+/** Shorthand for strict schemas, where every field is required. */
+export const obj = (properties: Record<string, unknown>) => ({
+  type: "object", properties, required: Object.keys(properties), additionalProperties: false,
+});
+export const list = (items: unknown) => ({ type: "array", items });
+export const str = { type: "string" };
+export const maybe = (type: string) => ({ type: [type, "null"] });

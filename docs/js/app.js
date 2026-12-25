@@ -1,5 +1,5 @@
-import { cutOut, explain, forecast, hashFile, loadAll, lookFiles, ok, photoUrls, ready, run, savePhoto, sb } from "./api.js?v=20261225e";
-import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225e";
+import { cutOut, explain, forecast, hashFile, loadAll, lookFiles, ok, photoUrls, ready, run, savePhoto, sb } from "./api.js?v=20261225f";
+import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225f";
 
 const $ = (q) => document.querySelector(q);
 const fresh = () => ({ screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, dressing: [], uploading: null, weather: null, profile: null, uid: null });
@@ -229,7 +229,7 @@ async function dress(id, again) {
     o.look_items = look_items;
     Object.assign(S.urls, links);
     if (!hasLook(S, o)) return;                                    // an item was swapped meanwhile
-    if (["results", "saved"].includes(S.screen) && !$("#modal-root").innerHTML) modal(modals.look(S, o));
+    if (["home", "results", "saved"].includes(S.screen) && !$("#modal-root").innerHTML) modal(modals.look(S, o));
     else toast(`"${o.title}" is ready to see on a model.`);
   } catch (e) {
     if (S.uid === uid) { console.error(e); toast(explain(e)); }

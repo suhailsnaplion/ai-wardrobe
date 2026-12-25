@@ -1,5 +1,5 @@
 // Everything that talks to Supabase or the weather service.
-import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js?v=20261225e";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js?v=20261225f";
 
 export const ready = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 export const sb = ready

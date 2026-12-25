@@ -87,10 +87,8 @@ main{max-width:1450px;padding:34px 34px 70px;margin-left:205px;margin-right:24px
 [hidden]{display:none!important}
 svg.crop{width:100%;height:190px;display:block;background:#fff2e9}
 .look-piece svg.crop{height:150px;border-radius:11px;background:#fff8f3}
-.piece svg.crop{width:72px;height:76px;border-radius:10px;background:#fff0e6}
 .forecast-visual svg.crop{height:100%;border-radius:13px;background:#fff8f3;flex:1;min-width:0}
 .mini-outfit-image{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px}.mini-outfit-image svg.crop{height:100%;min-height:0;border-radius:8px}
-.outfit-board{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px;background:#fff0e6}.outfit-board svg.crop{height:135px;border-radius:12px;background:#fff}
 .outfit-board svg.crop:first-child:nth-last-child(odd){grid-column:1/-1}
 .wardrobe-item .open{display:block;border:0;background:none;padding:0;width:100%;text-align:left;color:inherit}
 .item-desc{font-size:12px;line-height:1.45;color:#5d5550;margin:7px 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -241,12 +239,27 @@ html{scroll-padding-top:86px}
 .screen:has(.landing){animation:none}
 
 /* An outfit on a dummy model */
-.look-photo{position:relative;display:block;width:100%;padding:0;border:0;background:#f7f1ea;cursor:zoom-in}
-.look-photo img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover}
 .look-photo span{position:absolute;left:10px;bottom:10px;background:#fffaf6e6;color:#8f3514;border-radius:20px;padding:4px 10px;font-size:11px;font-weight:750}
-.try-on{width:100%;margin-top:14px;background:#ffe6d6;color:#9a3412;border:1px solid #f6c9ac}
+.try-on{width:100%;background:#ffe6d6;color:#9a3412;border:1px solid #f6c9ac}
 .try-on:disabled{opacity:1;cursor:progress}
 .try-note{font-size:12px;margin:7px 0 0;text-align:center}
 .look-large{display:block;max-width:100%;max-height:62vh;margin:0 auto;border-radius:16px;background:#f7f1ea}
 .screen.still{animation:none}
-@media(max-width:760px){.three-col:has(>.outfit-card){grid-template-columns:1fr}}
+
+/* Outfit cards: one height for the top part, with or without a model picture, and buttons lined up at the bottom */
+.three-col:has(>.outfit-card){grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.outfit-card{display:flex;flex-direction:column}
+.outfit-media{display:flex;gap:8px;height:330px;padding:10px;background:#fff0e6}
+.outfit-board{flex:1;min-width:0;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(0,1fr);gap:8px}
+.outfit-media svg.crop{height:100%;min-height:0;border-radius:12px;background:#fff}
+.look-photo{position:relative;flex:none;height:100%;aspect-ratio:2/3;max-width:80%;padding:0;border:0;border-radius:14px;overflow:hidden;background:#ece2d8;cursor:zoom-in}
+.look-photo img{display:block;width:100%;height:100%;object-fit:contain}
+.outfit-side{flex:1;min-width:0;display:grid;grid-auto-rows:minmax(0,1fr);gap:8px}
+.outfit-content{flex:1;display:flex;flex-direction:column}
+.outfit-names{font-size:12px;line-height:1.5;color:#8d6755;margin:4px 0 14px}
+.outfit-buttons{margin-top:auto}
+.hero-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.hero-actions .try-on{width:auto}.hero-actions .try-note{flex-basis:100%;text-align:left;margin:0}
+.hero-look{min-width:0;width:100%;max-width:460px;justify-self:center;text-align:center}
+.hero-look .outfit-media{height:380px;border-radius:20px;background:#fff}.hero-look .outfit-media svg.crop{background:#fff8f3}.hero-look .outfit-names{margin:10px 0 0}
+@media(min-width:421px){.hero-look .outfit-side{grid-template-columns:1fr 1fr}}
+@media(max-width:420px){.hero-look .outfit-media{height:330px}.hero-actions .btn{width:100%}}

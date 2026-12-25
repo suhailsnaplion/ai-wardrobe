@@ -30,7 +30,12 @@ export function crop(S, i) {
   const p = S.photos.find((x) => x.id === i.photo_id), url = S.urls[i.photo_id];
   if (!p || !url) return `<svg class="crop" role="img" aria-label="${esc(i.title)}"></svg>`;
   const pad = 0.02, x = Math.max(0, i.box.x - pad), y = Math.max(0, i.box.y - pad);
-  const X = x * p.width, Y = y * p.height, W = (Math.min(1, i.box.x + i.box.w + pad) - x) * p.width, H = (Math.min(1, i.box.y + i.box.h + pad) - y) * p.height;
+  let Y = y * p.height, H = (Math.min(1, i.box.y + i.box.h + pad) - y) * p.height;
+  const X = x * p.width, W = (Math.min(1, i.box.x + i.box.w + pad) - x) * p.width;
+  // A very wide, thin item such as shoes gets a little more of the photo above and below it.
+  const tall = Math.min(p.height, Math.max(H, W / 1.5));
+  Y = Math.max(0, Math.min(p.height - tall, Y - (tall - H) / 2));
+  H = tall;
   const id = `c${++clip}`;
   return `<svg class="crop" role="img" aria-label="${esc(i.title)}" viewBox="${X} ${Y} ${W} ${H}"><clipPath id="${id}"><rect x="${X}" y="${Y}" width="${W}" height="${H}"/></clipPath><image href="${esc(url)}" width="${p.width}" height="${p.height}" clip-path="url(#${id})"/></svg>`;
 }
@@ -138,7 +143,7 @@ export const views = {
     const works = (miss?.goes_with ?? []).filter((id) => mine(S).some((i) => i.id === id)).length;
     const planBtn = (label) => `<button class="btn primary" data-action="plan-days" ${S.busy || !enough ? "disabled" : ""}>${S.busy === "plan" ? busy("Styling your days…") : label}</button>`;
     const hero = plan[0]
-      ? `<section class="tomorrow-card"><div class="tomorrow-copy"><span class="tag">TOMORROW'S FIT</span><h2>${esc(plan[0].title)}</h2><p class="muted">${esc(plan[0].reason)}</p><div class="look-meta"><span>✦ Built from your wardrobe</span>${W ? `<span>${W[1].icon} ${W[1].lo} to ${W[1].hi}°C</span>` : ""}</div><button class="btn primary" data-open="${plan[0].batch}">See your outfit ideas <span aria-hidden="true">→</span></button>${feedback(plan[0])}</div><div class="look-board">${pieces(S, plan[0]).slice(0, 4).map((i) => `<div class="look-piece">${crop(S, i)}<strong>${esc(i.title)}</strong><small>${esc(i.colour)}</small></div>`).join("")}<div class="look-board-note">A fresh combination<br><b>from pieces you own</b></div></div></section>`
+      ? `<section class="tomorrow-card"><div class="tomorrow-copy"><span class="tag">TOMORROW'S FIT</span><h2>${esc(plan[0].title)}</h2><p class="muted">${esc(plan[0].reason)}</p><div class="look-meta"><span>✦ Built from your wardrobe</span>${W ? `<span>${W[1].icon} ${W[1].lo} to ${W[1].hi}°C</span>` : ""}</div><div class="hero-actions"><button class="btn primary" data-open="${plan[0].batch}">See your outfit ideas <span aria-hidden="true">→</span></button>${tryOn(S, plan[0])}</div>${feedback(plan[0])}</div>${hasLook(S, plan[0]) && !S.dressing.includes(plan[0].id) ? `<div class="hero-look">${outfitMedia(S, plan[0])}<p class="outfit-names">${esc(names(S, plan[0]))}</p></div>` : `<div class="look-board">${pieces(S, plan[0]).slice(0, 4).map((i) => `<div class="look-piece">${crop(S, i)}<strong>${esc(i.title)}</strong><small>${esc(i.colour)}</small></div>`).join("")}<div class="look-board-note">A fresh combination<br><b>from pieces you own</b></div></div>`}</section>`
       : `<section class="tomorrow-card" style="grid-template-columns:1fr"><div class="tomorrow-copy"><span class="tag">TOMORROW'S FIT</span><h2>${enough ? "Let's plan your next 3 days." : "Your closet needs a few more pieces."}</h2><p class="muted">${enough ? "We'll match your clothes to the weather and skip what you've worn lately." : "Add a top, a bottom and shoes to get your first outfit."}</p>${enough ? planBtn("Plan my outfits →") : `<button class="btn primary" data-go="add">Add photos →</button>`}</div></section>`;
     return `<div class="dashboard-top"><div><div class="eyebrow">${day(iso())}${P.city ? ` · ${esc(P.city)}` : ""}</div><h1 class="dashboard-greeting">Good ${hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening"}, ${esc(P.name)}! <span class="wave" aria-hidden="true">✦</span></h1><p class="lead">Here's your personalised style edit.</p></div>
 <div class="weather-pill">${t ? `<span aria-hidden="true">${t.icon}</span><div><strong>${t.hi}°C</strong><small>${esc(t.label)} · ${esc(P.city)}</small></div>` : `<div><strong style="font-size:15px">Weather unavailable</strong><small>Check the city in your profile</small></div>`}</div></div>
@@ -158,7 +163,7 @@ ${more.length ? `<div class="section-heading"><div><h2>More ways to wear it</h2>
   },
 
   results: (S) => {
-    const list = S.outfits.filter((o) => o.batch === S.batch), first = list[0];
+    const list = S.outfits.filter((o) => o.batch === S.batch).sort((a, b) => (a.for_date ?? "9").localeCompare(b.for_date ?? "9")), first = list[0];
     if (!first) return `<div class="card empty"><h3>These outfits are no longer available.</h3><button class="btn light" data-go="home">Back home</button></div>`;
     return `<div class="eyebrow">${first.kind === "plan" ? "Your style plan" : "Your occasion edit"}</div><h1>${list.length} ${list.length === 1 ? "way" : "ways"} to wear it.</h1><p class="lead">${first.request ? `For: “${esc(first.request)}” ` : ""}Every suggestion uses pieces from your closet.</p>${S.note ? `<p class="flag">${esc(S.note)}</p>` : ""}<div class="three-col">${list.map((o, i) => outfit(S, o, `${i + 1} / ${list.length}`)).join("")}</div>`;
   },
@@ -198,18 +203,22 @@ const flags = (i) => (i.partly_hidden ? `<span class="flag">Partly hidden</span>
 const tile = (S, x) => `<article class="wardrobe-item"><button class="open" data-item="${x.id}">${crop(S, x)}<div class="details" style="padding-bottom:0"><strong>${esc(x.title)}</strong><small>${esc([x.colour, x.type].filter(Boolean).join(" · "))}</small><p class="item-desc">${esc(x.description)}</p><div class="tags">${x.tags.slice(0, 4).map((t) => `<span>${esc(t)}</span>`).join("")}</div>${flags(x)}</div></button><div class="details" style="padding-top:0"><div class="item-actions"><button class="chip" data-edit="${x.id}">Edit</button><button class="chip" data-delete="${x.id}">Delete</button></div></div></article>`;
 
 const feedback = (o) => `<div class="feedback"><button data-up="${o.id}" aria-pressed="${o.feedback === "up"}">${o.feedback === "up" ? "♥ Liked" : "♡ Like"}</button><button data-down="${o.id}">Not for me</button></div>`;
-const outfit = (S, o, count) => {
-  const list = pieces(S, o), gone = o.item_ids.some((id) => !S.items.some((i) => i.id === id)), seen = hasLook(S, o), wait = S.dressing.includes(o.id);
-  const board = seen && !wait
-    ? `<button class="look-photo" data-look="${o.id}" aria-label="Enlarge the picture of ${esc(o.title)} on a model"><img src="${esc(S.urls[o.id])}" alt="A dummy model wearing ${esc(list.map((i) => i.title).join(", "))}"><span>AI picture</span></button>`
-    : `<div class="outfit-board">${list.slice(0, 5).map((i) => crop(S, i)).join("")}</div>`;
-  const tryOn = wait ? `<button class="btn try-on" disabled>${busy("Dressing your model…")}</button><p class="muted try-note" role="status">This can take up to two minutes. You can keep browsing.</p>`
-    : gone ? "" : `<button class="btn try-on" data-look="${o.id}">${seen ? "View on model" : "✦ See it on a model"}</button>`;
-  return `<article class="outfit-card">${board}<div class="outfit-content"><div class="row"><span class="tag">${esc(o.occasion || "Everyday")}</span><span class="muted">${o.for_date ? day(o.for_date) : count}</span></div><h3>${esc(o.title)}</h3><p class="muted">${esc(o.reason)}</p>${gone ? `<span class="flag">A piece of this outfit is no longer in your catalogue.</span>` : ""}<div class="outfit-pieces">${list.map((x) => `<div class="piece">${crop(S, x)}<small>${esc(x.title)}</small></div>`).join("")}</div>${tryOn}<div class="feedback"><button data-up="${o.id}" aria-pressed="${o.feedback === "up"}">${o.feedback === "up" ? "♥ Liked" : "♡ Like"}</button><button data-down="${o.id}">Not for me</button><button data-save="${o.id}" aria-pressed="${o.saved}">${o.saved ? "✓ Saved" : "＋ Save"}</button></div><div class="outfit-actions"><button class="btn primary" data-wear="${o.id}">Wear this</button><button class="btn light" data-swap="${o.id}">Swap an item</button></div></div></article>`;
+const names = (S, o) => pieces(S, o).map((i) => i.title).join(" · ");
+/** The top of an outfit: its pieces, or the model picture with the pieces beside it. Always the same height. */
+const outfitMedia = (S, o) => {
+  const crops = pieces(S, o).slice(0, 6).map((i) => crop(S, i)).join("");
+  return hasLook(S, o) && !S.dressing.includes(o.id)
+    ? `<div class="outfit-media"><button class="look-photo" data-look="${o.id}" aria-label="Enlarge the picture of ${esc(o.title)} on a model"><img src="${esc(S.urls[o.id])}" alt="A dummy model wearing ${esc(names(S, o))}"><span>AI picture</span></button><div class="outfit-side">${crops}</div></div>`
+    : `<div class="outfit-media"><div class="outfit-board">${crops}</div></div>`;
 };
+const gone = (S, o) => o.item_ids.some((id) => !S.items.some((i) => i.id === id));
+const tryOn = (S, o) => S.dressing.includes(o.id)
+  ? `<button class="btn try-on" disabled>${busy("Dressing your model…")}</button><p class="muted try-note" role="status">Usually under a minute. You can keep browsing.</p>`
+  : gone(S, o) ? "" : `<button class="btn try-on" data-look="${o.id}">${hasLook(S, o) ? "View on model" : "✦ See it on a model"}</button>`;
+const outfit = (S, o, count) => `<article class="outfit-card">${outfitMedia(S, o)}<div class="outfit-content"><div class="row"><span class="tag">${esc(o.occasion || "Everyday")}</span><span class="muted">${o.for_date ? day(o.for_date) : count}</span></div><h3>${esc(o.title)}</h3><p class="muted">${esc(o.reason)}</p><p class="outfit-names">${esc(names(S, o))}</p>${gone(S, o) ? `<span class="flag">A piece of this outfit is no longer in your catalogue.</span>` : ""}<div class="outfit-buttons">${tryOn(S, o)}<div class="feedback"><button data-up="${o.id}" aria-pressed="${o.feedback === "up"}">${o.feedback === "up" ? "♥ Liked" : "♡ Like"}</button><button data-down="${o.id}">Not for me</button><button data-save="${o.id}" aria-pressed="${o.saved}">${o.saved ? "✓ Saved" : "＋ Save"}</button></div><div class="outfit-actions"><button class="btn primary" data-wear="${o.id}">Wear this</button><button class="btn light" data-swap="${o.id}">Swap an item</button></div></div></div></article>`;
 
 export const modals = {
-  look: (S, o) => `<h2 style="margin-top:0">${esc(o.title)}</h2><img class="look-large" src="${esc(S.urls[o.id])}" alt="A dummy model wearing ${esc(pieces(S, o).map((i) => i.title).join(", "))}"><p class="muted">An AI picture on a dummy model. Small details and fit may differ from your real clothes.</p><div class="outfit-actions"><button class="btn primary" data-close>Done</button><button class="btn light" data-relook="${o.id}">Make a new picture</button></div>`,
+  look: (S, o) => `<h2 style="margin-top:0">${esc(o.title)}</h2><img class="look-large" src="${esc(S.urls[o.id])}" alt="A dummy model wearing ${esc(names(S, o))}"><p class="muted">An AI picture on a dummy model. Small details and fit may differ from your real clothes.</p><div class="outfit-actions"><button class="btn primary" data-close>Done</button><button class="btn light" data-relook="${o.id}">Make a new picture</button></div>`,
   item: (S, i) => {
     const also = S.items.filter((x) => x.duplicate_of === i.id);
     return `<div class="detail"><div>${crop(S, i)}</div><div><span class="tag">${esc(i.category)}</span><h2 style="margin:10px 0 6px">${esc(i.title)}</h2><p class="muted">${esc(i.description)}</p><dl class="facts">${[["Type", i.type], ["Colour", i.colour], ["Pattern", i.pattern], ["Fabric", i.fabric], ["Season", i.season.join(", ")], ["Occasion", i.occasion.join(", ")]].filter((x) => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join("")}</dl><div class="tags">${i.tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div>${i.partly_hidden ? `<span class="flag">Partly hidden: ${esc(i.hidden_note || "some of it can't be seen")}</span>` : ""}${i.unsure_fields.length ? `<span class="flag">Please check the ${esc(i.unsure_fields.join(", "))}. ${esc(i.unsure_note)}</span>` : ""}${also.map((x) => `<p class="muted">Also matched to "${esc(x.title)}" in another photo. <button class="small-link" data-unmatch="${x.id}">Not the same</button></p>`).join("")}</div></div><div class="outfit-actions" style="margin-top:18px"><button class="btn light" data-close>Close</button><button class="btn primary" data-edit="${i.id}">Edit details</button></div>`;

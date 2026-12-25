@@ -38,7 +38,55 @@ const err = (S) => S.error ? `<p class="error" role="alert">${esc(S.error)}</p>`
 export const views = {
   setup: () => `<div class="card empty"><h1>Almost there.</h1><p class="lead" style="margin:auto">This site isn't connected to Supabase yet. Add the project URL and publishable key to <b>js/config.js</b>.</p></div>`,
 
-  welcome: () => `<section class="welcome"><div><div class="eyebrow">Style is personal</div><h1>Get dressed like you mean it.</h1><p class="lead">A more thoughtful way to wear what you already own. Discover new combinations, plan for every occasion and make your wardrobe work harder.</p><div class="actions" style="display:flex;gap:10px;margin-top:26px"><button class="btn primary" data-action="signup">Create your account</button><button class="btn light" data-action="login">Log in</button></div><p class="muted">Your clothes. Your style. A little more imagination.</p></div><div class="welcome-visual"><img src="${stock("photo-1598033129183-c4f50c736f10")}" alt="Shirts"><img src="${stock("photo-1542272604-787c3835535d")}" alt="Denim"><img src="${stock("photo-1524805444758-089113d48a6d")}" alt="Watch"><img src="${stock("photo-1542291026-7eec264c27ff")}" alt="Sneakers"><div class="float-label">Your clothes. So many possibilities.</div></div></section>`,
+  welcome: () => `<section class="landing">
+  <section class="landing-hero" id="top">
+    <div class="landing-copy">
+      <span class="eyebrow">A FRESH WAY TO GET DRESSED</span>
+      <h1>Your wardrobe.<br><em>Reimagined.</em></h1>
+      <p class="landing-lead">Meet Modo — your personal style companion. Discover new combinations, plan outfits for every occasion and make more of the clothes you already own.</p>
+      <div class="landing-actions"><button class="btn primary" data-action="signup">Create your wardrobe <span>→</span></button><button class="btn light" data-action="login">Log in</button></div>
+      <div class="landing-proof"><span>✦</span> Less outfit stress. More “this is so me”.</div>
+      <div class="hero-style-notes"><span>✳ DAILY OUTFIT IDEAS</span><span>♡ YOUR PERSONAL STYLE</span><span>↗ EVERY OCCASION</span></div>
+    </div>
+    <div class="hero-scroll-cue"><span>SCROLL TO DISCOVER</span><b>↓</b></div>
+  </section>
+
+  <section class="landing-intro" id="why">
+    <div class="intro-kicker">LESS “I HAVE NOTHING TO WEAR”. MORE “THAT’S SO ME”.</div>
+    <h2>Your wardrobe has more<br><em>potential than you think.</em></h2>
+    <p>We help you see your clothes differently. Instead of buying more, start making smarter combinations with what’s already hanging in your wardrobe.</p>
+    <div class="intro-stats"><div><b>01</b><span>Know what you own</span></div><div><b>02</b><span>Find new combinations</span></div><div><b>03</b><span>Get ready with confidence</span></div></div>
+  </section>
+
+  <section class="landing-features" id="features">
+    <div class="section-top"><div><span class="eyebrow">A WARDROBE THAT WORKS FOR YOU</span><h2>Good style. <em>Less effort.</em></h2></div><p>From the Monday morning rush to that last-minute dinner plan, your next outfit is a few taps away.</p></div>
+    <div class="feature-grid">
+      <article class="feature-card feature-large"><div class="feature-photo"><img src="${stock("photo-1598033129183-c4f50c736f10")}" alt="A classic white shirt"><span class="feature-number">01</span></div><div class="feature-text"><span class="feature-label">YOUR DIGITAL CLOSET</span><h3>Everything you own, all in one place.</h3><p>Add photos of your clothes, organise them by category and finally get a clear view of your wardrobe.</p></div></article>
+      <article class="feature-card"><div class="feature-photo"><img src="${stock("photo-1542291026-7eec264c27ff")}" alt="Sneakers"><span class="feature-number">02</span></div><div class="feature-text"><span class="feature-label">OUTFIT IDEAS</span><h3>Meet your clothes in a new way.</h3><p>Discover combinations you might not have thought of, using pieces you already own.</p></div></article>
+      <article class="feature-card"><div class="feature-photo"><img src="${stock("photo-1617137968427-85924c800a22")}" alt="A sharp blue suit"><span class="feature-number">03</span></div><div class="feature-text"><span class="feature-label">FOR EVERY OCCASION</span><h3>From everyday to dressed up.</h3><p>Tell us where you're going and get outfit ideas that suit the moment.</p></div></article>
+      <article class="feature-card"><div class="feature-photo"><img src="${stock("photo-1542272604-787c3835535d")}" alt="Denim wardrobe staple"><span class="feature-number">04</span></div><div class="feature-text"><span class="feature-label">SMARTER WARDROBE</span><h3>Make every piece work harder.</h3><p>Spot the gaps, save your favourites and build a wardrobe that feels more like you.</p></div></article>
+    </div>
+  </section>
+
+  <section class="landing-how" id="how">
+    <div class="how-heading"><span class="eyebrow">THREE EASY STEPS</span><h2>From your closet<br>to your <em>next favourite fit.</em></h2><p>No complicated setup. Just your clothes and a fresh point of view.</p></div>
+    <div class="how-steps">
+      <article><span class="step-count">01</span><div class="step-icon">▧</div><h3>Upload your clothes</h3><p>Take a few photos or upload pictures of the pieces you own. Build your digital wardrobe at your pace.</p></article>
+      <article><span class="step-count">02</span><div class="step-icon">✳</div><h3>Tell us your vibe</h3><p>Choose the colours, looks and occasions you love. Your style edit starts to feel personal.</p></article>
+      <article><span class="step-count">03</span><div class="step-icon">♡</div><h3>Find your next outfit</h3><p>Explore outfit combinations, save the ones you love and plan what to wear next.</p></article>
+    </div>
+  </section>
+
+  <section class="landing-occasion" id="occasions">
+    <div class="occasion-copy"><span class="eyebrow">WHAT'S THE PLAN?</span><h2>Whatever the occasion,<br><em>there's a look for that.</em></h2><p>Office day, coffee date, wedding invite or a spontaneous weekend away. Get ideas that start with your own wardrobe.</p><button class="btn primary" data-action="signup">Find my kind of style →</button></div>
+    <div class="occasion-list"><div><span>☼</span><b>Everyday</b><small>Easy, effortless combinations</small></div><div><span>✦</span><b>Work &amp; meetings</b><small>Put-together without overthinking</small></div><div><span>♡</span><b>Dates &amp; evenings</b><small>A little extra, still you</small></div><div><span>✺</span><b>Festive &amp; ethnic</b><small>Bring your personal touch</small></div><div><span>↗</span><b>Travel &amp; weekends</b><small>Pack smart, look good</small></div></div>
+  </section>
+
+  <section class="landing-final">
+    <div class="final-orbit">✳</div><span class="eyebrow">YOUR WARDROBE. YOUR RULES.</span><h2>Ready to fall back<br>in love with your clothes?</h2><p>Start with what you have. Discover what you can do with it.</p><button class="btn primary" data-action="signup">Create your free wardrobe →</button><small>No style rules. No pressure. Just better outfit days.</small>
+  </section>
+  <footer class="landing-footer"><div class="brand modo-brand">modo<span>.</span></div><span>A little more you, every day.</span><a href="#top">Back to top ↑</a></footer>
+</section>`,
 
   auth: (S) => {
     const login = S.authMode === "login";

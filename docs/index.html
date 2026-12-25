@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://*.supabase.co https://images.unsplash.com; connect-src https://*.supabase.co https://api.open-meteo.com https://geocoding-api.open-meteo.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<title>AI Wardrobe: wear what you own</title>
+<title>Modo — Your Personal Style Edit</title>
+<meta name="description" content="Discover new outfits from the clothes you already own.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e94c16'/%3E%3Cpath d='M16 11a3 3 0 1 1 3-3M16 11v3L5 22h22L16 14' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/app.css">
 <script src="vendor/supabase.js" defer></script>
 <script src="js/app.js" type="module"></script>
 </head>
-<body>
-<header class="app-header"><div class="brand">AI <span>WARDROBE</span></div><div class="header-note">YOUR PERSONAL STYLE EDIT</div></header>
+<body class="no-nav">
+<header class="app-header"><a class="brand modo-brand" href="#top" aria-label="Modo home">modo<span>.</span></a><nav class="landing-nav" id="landing-nav" aria-label="On this page" hidden><a href="#features">What you get</a><a href="#how">How it works</a><a href="#occasions">Occasions</a></nav><div class="header-note">YOUR PERSONAL STYLE EDIT</div></header>
 <main id="app" aria-live="off"><p class="muted">Loading…</p></main>
 <nav class="nav" id="nav" aria-label="Main" hidden>
 <button data-go="home"><span aria-hidden="true">⌂</span>Home</button><button data-go="wardrobe"><span aria-hidden="true">▦</span>Catalogue</button><button data-go="add"><span aria-hidden="true">＋</span>Add</button><button data-go="saved"><span aria-hidden="true">♡</span>Saved</button><button data-go="profile"><span aria-hidden="true">◉</span>Profile</button>

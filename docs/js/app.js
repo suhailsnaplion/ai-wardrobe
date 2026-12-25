@@ -18,6 +18,8 @@ function render() {
   // Background work redraws the page, so hold on to anything half typed.
   if ($("#plans")) S.draft = $("#plans").value;
   nav.hidden = NO_NAV.includes(S.screen);
+  document.body.classList.toggle("no-nav", nav.hidden);
+  $("#landing-nav").hidden = S.screen !== "welcome";
   nav.querySelectorAll("[data-go]").forEach((b) => {
     const on = b.dataset.go === S.screen;
     b.classList.toggle("active", on);
@@ -36,7 +38,7 @@ function go(screen) {
   if (S.screen === "home" && $("#plans")) S.draft = $("#plans").value;
   Object.assign(S, { screen, error: "" });
   render();
-  scrollTo(0, 0);
+  scrollTo({ top: 0, behavior: "instant" });
 }
 function modal(html, wide) {
   if (!$("#modal-root").innerHTML) lastFocus = document.activeElement;
@@ -370,6 +372,12 @@ const forms = {
 };
 
 document.addEventListener("click", async (e) => {
+  if (e.target.closest(".app-header .brand") && S.screen !== "welcome") {
+    e.preventDefault();
+    if (S.profile?.onboarded) go("home");
+    else if (!S.uid && S.screen !== "setup") go("welcome");
+    return;
+  }
   if (e.target.classList?.contains("modal-backdrop")) return closeModal();
   const b = e.target.closest("button");
   if (!b || b.disabled) return;

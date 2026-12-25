@@ -1,4 +1,4 @@
-# AI Wardrobe
+# Modo
 
 Photograph the clothes you own, get a catalogue, and get new outfits from it.
 

@@ -8,7 +8,7 @@ const json = (d: unknown, status = 200, h: Record<string, string> = {}) => new R
 });
 const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 const ident = (s: string) => { if (!/^[a-z_]+$/.test(s)) throw new Error("bad name " + s); return `"${s}"`; };
-export type Fake = { requests: any[]; keys: string[]; answer: (body: any) => unknown };
+export type Fake = { requests: any[]; keys: string[]; answer: (body: any) => unknown; web: (url: string) => Response | null };
 
 export async function startStack(port: number) {
   const db = new PGlite();
@@ -80,7 +80,7 @@ export async function startStack(port: number) {
       rows = [];
       for (const r of Array.isArray(body) ? body : [body]) {
         args.length = 0;
-        const keys = Object.keys(r), values = keys.map((k) => val(k, r[k])), con = url.searchParams.get("on_conflict");
+        const keys = Object.keys(r), values = keys.map((k) => val(k, r[k])), merge = req.headers.get("prefer")?.includes("merge-duplicates"), con = url.searchParams.get("on_conflict") ?? (merge ? { cutouts: "item_id", gap_reports: "user_id" }[name] : null);
         rows.push(...await as(w, `insert into ${t} (${keys.map(ident)}) values (${values}) ${con ? `on conflict (${con.split(",").map(ident)}) do update set ${keys.map((k) => `${ident(k)} = excluded.${ident(k)}`)}` : ""} returning ${cols}`, args));
       }
     } else if (req.method === "PATCH") {
@@ -140,24 +140,26 @@ export async function startStack(port: number) {
 
   async function storage(req: Request, url: URL) {
     const path = decodeURIComponent(url.pathname.slice("/storage/v1/object/".length)), w = who(req);
-    if (path.startsWith("sign/") && req.method === "GET") {
-      const f = files.get(path.slice("sign/wardrobe/".length));
-      return f && url.searchParams.get("token") === "t" ? new Response(f as BodyInit, { headers: { "content-type": "image/jpeg" } }) : json({ message: "no" }, 400);
+    const [, op, bucket, name] = path.match(/^(sign\/|list\/)?(wardrobe|garments)(?:\/(.+))?$/) ?? [];
+    if (!bucket) return json({ message: "Bucket not found" }, 404);
+    const key = (n: string) => bucket === "wardrobe" ? n : `${n}@${bucket}`;
+    if (op === "sign/" && req.method === "GET") {
+      const f = files.get(key(name));
+      return f && url.searchParams.get("token") === "t" ? new Response(f as BodyInit, { headers: { "content-type": "image/jpeg", "access-control-allow-origin": "*" } }) : json({ message: "no" }, 400);
     }
-    if (path === "sign/wardrobe") {
-      const { paths } = await req.json(), seen = (await as(w, "select name from storage.objects where name = any($1)", [paths])).map((r) => r.name);
-      return json(paths.map((p: string) => seen.includes(p) ? { path: p, signedURL: `/object/sign/wardrobe/${p}?token=t`, error: null } : { path: p, signedURL: null, error: "Not found" }));
+    if (op === "sign/") {
+      const { paths } = await req.json(), seen = (await as(w, "select name from storage.objects where bucket_id = $1 and name = any($2)", [bucket, paths])).map((r) => r.name);
+      return json(paths.map((p: string) => seen.includes(p) ? { path: p, signedURL: `/object/sign/${bucket}/${p}?token=t`, error: null } : { path: p, signedURL: null, error: "Not found" }));
     }
-    if (path === "list/wardrobe") {
+    if (op === "list/") {
       const { prefix, limit } = await req.json();
-      return json((await as(w, "select id, name from storage.objects where name like $1 limit $2", [prefix + "/%", limit])).map((r) => ({ ...r, name: r.name.split("/").pop() })));
+      return json((await as(w, "select id, name from storage.objects where bucket_id = $1 and name like $2 limit $3", [bucket, prefix + "/%", limit])).map((r) => ({ ...r, name: r.name.split("/").pop() })));
     }
-    if (path === "wardrobe" && req.method === "DELETE") {
-      const { prefixes } = await req.json(), gone = await as(w, "delete from storage.objects where name = any($1) returning name", [prefixes]);
-      gone.forEach((g) => files.delete(g.name));
+    if (!name && req.method === "DELETE") {
+      const { prefixes } = await req.json(), gone = await as(w, "delete from storage.objects where bucket_id = $1 and name = any($2) returning name", [bucket, prefixes]);
+      gone.forEach((g) => files.delete(key(g.name)));
       return json(gone);
     }
-    const name = path.replace("wardrobe/", "");
     if (req.method === "POST") {
       // The library sends the file as a form part with an empty name, which Deno's form reader drops, so cut it out by hand.
       let body = new Uint8Array(await req.arrayBuffer());
@@ -166,12 +168,12 @@ export async function startStack(port: number) {
         const raw = Array.from(body, (c) => String.fromCharCode(c)).join(""), at = raw.search(/name="";? ?filename=/);
         body = body.slice(raw.indexOf("\r\n\r\n", at) + 4, raw.indexOf("\r\n--" + edge, at));
       }
-      await as(w, "insert into storage.objects (bucket_id, name) values ('wardrobe', $1)" + (req.headers.get("x-upsert") === "true" ? " on conflict do nothing" : ""), [name]);
-      files.set(name, body);
+      await as(w, "insert into storage.objects (bucket_id, name) values ($1, $2)" + (req.headers.get("x-upsert") === "true" ? " on conflict (bucket_id, name) do update set name = excluded.name" : ""), [bucket, name]);
+      files.set(key(name), body);
       return json({ Key: path, Id: "x" });
     }
-    const ok = (await as(w, "select 1 from storage.objects where name = $1", [name])).length;
-    return ok ? new Response(files.get(name) as BodyInit, { headers: { "content-type": "image/jpeg" } }) : json({ message: "Object not found" }, 400);
+    const ok = (await as(w, "select 1 from storage.objects where bucket_id = $1 and name = $2", [bucket, name])).length;
+    return ok ? new Response(files.get(key(name)) as BodyInit, { headers: { "content-type": "image/jpeg" } }) : json({ message: "Object not found" }, 400);
   }
 
   // Load the real functions, catching the handlers they hand to Deno.serve.
@@ -179,16 +181,17 @@ export async function startStack(port: number) {
   Deno.env.set("SUPABASE_SECRET_KEYS", '{"default":"service"}');
   Deno.env.set("OPENAI_API_KEY", "test");
   const realServe = Deno.serve, functions: Record<string, (r: Request) => Promise<Response>> = {};
-  for (const f of ["analyze-photo", "suggest", "try-on", "delete-account"]) {
+  for (const f of ["analyze-photo", "suggest", "try-on", "delete-account", "stylist", "check-product", "shop"]) {
     (Deno as any).serve = (h: any) => { functions[f] = h; };
     await import(new URL(`supabase/functions/${f}/index.ts?${port}`, root).href);
   }
   (Deno as any).serve = realServe;
 
-  const ai: Fake = { requests: [], keys: [], answer: () => ({}) };
+  const ai: Fake = { requests: [], keys: [], answer: () => ({}), web: () => null };
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (input: any, init?: any) => {
     const to = String(input?.url ?? input);
+    if (/^https:\/\/(serpapi\.com|[^/]*(myntra|amazon|amzn|snitch|shopify|myntassets|gstatic))/.test(to)) return ai.web(to) ?? new Response("blocked", { status: 403 });
     if (!to.startsWith("https://api.openai.com/")) return realFetch(input, init);
     const body = JSON.parse(init.body);
     ai.requests.push(body);
@@ -216,7 +219,7 @@ export async function startStack(port: number) {
       const file = p === "/" ? "/index.html" : p;
       let data: BodyInit = await Deno.readFile(new URL("docs" + file, root)) as BodyInit;
       if (file === "/index.html") data = new TextDecoder().decode(data as any).replaceAll("https://*.supabase.co", `https://*.supabase.co http://127.0.0.1:${port}`);
-      return new Response(data, { headers: { "cache-control": "no-store", "content-type": ({ html: "text/html", js: "text/javascript", css: "text/css", avif: "image/avif" } as any)[file.split(".").pop()!] ?? "application/octet-stream" } });
+      return new Response(data, { headers: { "cache-control": "no-store", "content-type": ({ html: "text/html", js: "text/javascript", mjs: "text/javascript", wasm: "application/wasm", css: "text/css", avif: "image/avif" } as any)[file.split(".").pop()!] ?? "application/octet-stream" } });
     } catch { return new Response("not found", { status: 404 }); }
   });
   return { db, ai, files, functions, stop: async () => { globalThis.fetch = realFetch; await server.shutdown(); await db.close(); } };

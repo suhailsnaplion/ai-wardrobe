@@ -182,11 +182,117 @@ test("an outfit is pictured once, only for its owner, and again after a swap", a
   Deno.env.delete("DAILY_LOOK_LIMIT");
 });
 
+test("engine outfits get notes once saved, only for clothes the person owns", async () => {
+  const u = await user(), other = await user();
+  s.ai.answer = () => ({ people: [], items: look() });
+  for (let i = 0; i < 2; i++) await u.call("analyze-photo", { photo_id: await u.photo() });
+  const ids = (await u.items()).map((i) => i.id), a = [ids[0], ids[1], ids[2]], b = [ids[3], ids[4], ids[5]];
+  s.ai.answer = () => ({ outfits: [{ number: 1, title: "Navy Ease", style: "Calm.", occasions: ["Office", "Office", "Date"], adjust: -90, wearable: true }, { number: 2, title: "No", style: "No.", occasions: [], adjust: 0, wearable: false }, { number: 9, title: "x", style: "x", occasions: [], adjust: 0, wearable: true }] });
+  const combos = [{ ids: a, score: 80 }, { ids: b, score: 75 }];
+  const { outfits: made } = await u.call("stylist", { task: "combos", combos });
+  assertEquals(made.map((o: any) => [o.kind, o.score, o.occasions]), [["combo", 55, ["Office", "Date"]], ["combo", 0, ["Casual"]]]);
+  await assertRejects(() => other.call("stylist", { task: "combos", combos }), Error, "no longer in your catalogue");
+  await assertRejects(() => u.call("stylist", { task: "delete" }), Error, "Unknown");
+  // Everyday suggestions aren't told to avoid what the engine listed.
+  s.ai.answer = () => outfits([1, 2, 3]);
+  await u.call("suggest", { kind: "occasion", request: "Dinner", days });
+  assert(s.ai.requests.at(-2).input[0].content[0].text.includes("avoid repeating: []") || s.ai.requests.at(-1).input[0].content[0].text.includes("avoid repeating: []"));
+});
+
+const GAP = { name: "Olive overshirt", category: "Jackets", type: "Overshirt", colour: "Olive", pattern: "Plain", fabric: "Cotton", style: "Boxy", season: ["Winter"], occasion: ["Casual"], reason: "Layers well.", search: "men olive overshirt" };
+test("a gap report is private, and real products are looked up once a week", async () => {
+  const u = await user(), other = await user();
+  s.ai.answer = () => ({ people: [], items: look() });
+  await u.call("analyze-photo", { photo_id: await u.photo() });
+  await assertRejects(() => u.call("stylist", { task: "gaps" }), Error, "few more clothes");
+  await u.call("analyze-photo", { photo_id: await u.photo() });
+  s.ai.answer = () => ({ summary: "Solid.", strengths: ["Neutrals"], gaps: [GAP, { ...GAP, category: "Hats" }] });
+  const r = await u.call("stylist", { task: "gaps" }), gap_id = r.gaps[0].id;
+  assertEquals(r.gaps.length, 1);
+  assertEquals((await other.sb.from("gap_reports").select("*")).data, []);
+  await assertRejects(() => other.call("shop", { gap_id }), Error, "no longer in your analysis");
+
+  const off = await u.call("shop", { gap_id });
+  assertEquals([off.live, off.products.length, off.links.map((l: any) => new URL(l.url).hostname)], [false, 0, ["www.myntra.com", "www.amazon.in"]]);
+  let searches = 0;
+  Deno.env.set("SERPAPI_KEY", "k");
+  Deno.env.set("AMAZON_AFFILIATE_TAG", "modo-21");
+  s.ai.web = (to) => {
+    searches++;
+    return Response.json(to.includes("engine=amazon")
+      ? { organic_results: [{ asin: "B0ABCDEF12", title: "Olive Overshirt", thumbnail: "https://m.media-amazon.com/a.jpg", price: "₹1,499", extracted_price: 1499 }, { asin: "bad", title: "x", thumbnail: "https://m.media-amazon.com/b.jpg" }] }
+      : { shopping_results: [{ title: "Roadster Overshirt", source: "Myntra", product_link: "https://www.google.com/x", thumbnail: "https://encrypted-tbn0.gstatic.com/x", price: "₹999" }, { title: "Elsewhere", source: "eBay", product_link: "https://e.com", thumbnail: "https://x.gstatic.com/y" }] });
+  };
+  const on = await u.call("shop", { gap_id });
+  assertEquals(on.products.map((p: any) => [p.store, p.price]), [["Myntra", 999], ["Amazon", 1499]]);
+  assertEquals(on.products[1].url, "https://www.amazon.in/dp/B0ABCDEF12?tag=modo-21");
+  assert(on.paid && !JSON.stringify(on).includes("api_key"));
+  await u.call("shop", { gap_id });
+  assertEquals(searches, 2);                                       // the second visit used the saved results
+  for (const k of ["SERPAPI_KEY", "AMAZON_AFFILIATE_TAG"]) Deno.env.delete(k);
+  s.ai.web = () => null;
+});
+
+test("a product is checked from a link or a picture, and stays out of the wardrobe", async () => {
+  const u = await user(), other = await user();
+  await assertRejects(() => u.call("check-product", { url: "https://evil.example/a" }), Error, "add a screenshot");
+  for (const bad of ["http://www.myntra.com/a", "https://www.myntra.com.evil.com/a", "https://user@www.myntra.com/a", "https://www.myntra.com:8080/a", "https://169.254.169.254/"]) await assertRejects(() => u.call("check-product", { url: bad }));
+  const blocked = await u.call("check-product", { url: "https://www.myntra.com/shirts/roadster/roadster-men-navy-shirt/123/buy" });
+  assertEquals([blocked.image, blocked.title, blocked.store], [null, "roadster men navy shirt", "Myntra"]);
+  const asked: string[] = [];
+  s.ai.web = (to) => {
+    asked.push(to);
+    if (to === "https://www.snitch.com/products/x") return new Response(null, { status: 302, headers: { location: "/products/navy" } });
+    if (to === "https://www.snitch.com/products/away") return new Response(null, { status: 302, headers: { location: "https://internal.example/secret" } });
+    if (to.endsWith("/navy")) return new Response(`<meta property="og:title" content="Navy &amp; Co Shirt"><script type="application/ld+json">{"@type":"Product","name":"Navy Shirt","image":["https://cdn.shopify.com/n.jpg"],"brand":{"name":"Snitch"},"offers":{"price":"1299.00"}}</script>`, { headers: { "content-type": "text/html" } });
+    if (to.endsWith("/n.jpg")) return new Response("pic", { headers: { "content-type": "image/jpeg" } });
+    return null;
+  };
+  const f = await u.call("check-product", { url: "https://www.snitch.com/products/x" });
+  assertEquals([f.title, f.brand, f.price, f.image], ["Navy Shirt", "Snitch", 1299, "data:image/jpeg;base64," + btoa("pic")]);
+  assertEquals((await u.call("check-product", { url: "https://www.snitch.com/products/away" })).image, null);
+  assert(!asked.some((a) => a.includes("internal")));             // never follows a link off to somewhere else
+  s.ai.web = () => null;
+
+  const id = crypto.randomUUID(), file = `${u.id}/product-${id}`, body = { product_id: id, width: 800, height: 640, url: "https://www.snitch.com/products/x", price: 1299 };
+  await assertRejects(() => u.call("check-product", body), Error, "didn't arrive");
+  await u.sb.storage.from("garments").upload(file, new Blob(["jpeg"]), { contentType: "image/jpeg" });
+  assert((await other.sb.storage.from("garments").download(file)).error);
+  const seen = { is_clothing: true, title: "Navy shirt", brand: null, price: 5, description: "A shirt.", category: "Shirts and Tops", type: "Shirt", colour: "Navy", pattern: "Plain", fabric: "Cotton", season: [], occasion: ["Casual"], tags: ["navy"], box: { x1: 80, y1: 64, x2: 720, y2: 576 } };
+  s.ai.answer = () => ({ ...seen, is_clothing: false });
+  await assertRejects(() => u.call("check-product", body), Error, "couldn't find clothes");
+  s.ai.answer = () => seen;
+  const p = await u.call("check-product", body);
+  assertEquals([p.price, p.store, p.status, p.box], [1299, "Snitch", "checked", { x: .1, y: .1, w: .8, h: .8 }]);
+  await assertRejects(() => u.call("check-product", body), Error, "already been checked");
+  assertEquals((await other.sb.from("products").select("*")).data, []);
+  assertEquals(await u.items(), []);                               // a checked product is never a wardrobe item
+  s.ai.answer = () => ({ headline: "Skip this one", explanation: "You have two.", better_idea: "An overshirt." });
+  const facts = { call: "skip", score: 30, combos: 4, goes_with: 3, similar: 2, similar_ids: ["x"], key: "k" };
+  assertEquals((await u.call("stylist", { task: "advice", product_id: id, facts })).advice.call, "skip");
+  await assertRejects(() => other.call("stylist", { task: "advice", product_id: id, facts }), Error, "no longer in your history");
+  assert((await u.sb.from("products").update({ url: "javascript:alert(1)" }).eq("id", id)).error);
+});
+
+test("cleaned-up pictures stay private and go when their item goes", async () => {
+  const u = await user(), other = await user();
+  s.ai.answer = () => ({ people: [], items: look() });
+  await u.call("analyze-photo", { photo_id: await u.photo() });
+  const [i] = await u.items(), row = { item_id: i.id, path: `${u.id}/item-${i.id}`, width: 10, height: 10, clean: true };
+  assertEquals((await u.sb.from("cutouts").upsert(row)).error, null);
+  assertEquals((await u.sb.from("cutouts").upsert({ ...row, clean: false })).error, null);
+  assert((await u.sb.from("cutouts").upsert({ ...row, path: `${other.id}/item-${i.id}` })).error);
+  assert((await other.sb.from("cutouts").insert({ ...row, path: `${other.id}/item-${i.id}` })).error);
+  assertEquals((await other.sb.from("cutouts").select("*")).data, []);
+  await u.sb.from("items").delete().eq("id", i.id);
+  assertEquals((await u.sb.from("cutouts").select("*")).data, []);
+});
+
 test("nothing shown to users names the AI provider", async () => {
-  for (const f of ["index.html", "js/app.js", "js/views.js", "js/api.js", "js/config.js"]) {
+  for (const f of ["index.html", "js/app.js", "js/views.js", "js/api.js", "js/config.js", "js/style.js", "js/engine.js", "js/garments.js", "js/cutout-worker.js"]) {
     assert(!/open ?ai|gpt/i.test(await Deno.readTextFile(new URL("../docs/" + f, import.meta.url))), f);
   }
-  for (const f of ["_shared/common", "analyze-photo/index", "suggest/index", "try-on/index"]) {
+  for (const f of ["_shared/common", "analyze-photo/index", "suggest/index", "try-on/index", "stylist/index", "shop/index", "check-product/index", "_shared/shops"]) {
     const code = await Deno.readTextFile(new URL(`../supabase/functions/${f}.ts`, import.meta.url));
     for (const m of code.matchAll(/new Problem\((.*)/g)) assert(!/open ?ai|gpt/i.test(m[1]), m[1]);
   }
@@ -196,6 +302,7 @@ test("deleting an account removes its photos and rows", async () => {
   const u = await user();
   s.ai.answer = () => ({ people: [], items: look() });
   await u.call("analyze-photo", { photo_id: await u.photo() });
+  await u.sb.storage.from("garments").upload(`${u.id}/item-x`, new Blob(["x"]), { contentType: "image/webp" });
   await assertRejects(() => u.call("delete-account", {}), Error, "confirm");
   await u.call("delete-account", { confirm: "DELETE" });
   assert(![...s.files.keys()].some((k) => k.startsWith(u.id)));

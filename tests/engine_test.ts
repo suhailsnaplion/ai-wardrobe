@@ -1,0 +1,62 @@
+import { assert, assertEquals } from "jsr:@std/assert@1";
+import { colourMatch, coloursIn, combine, describe, finish, priority, read, similar, spread, verdict, worth } from "../docs/js/engine.js";
+
+let n = 0;
+const it = (category: string, type: string, colour: string, over = {}) => ({ id: `i${++n}`, category, type, title: `${colour} ${type}`, colour, pattern: "Plain", fabric: "", season: [], occasion: [], tags: [], ...over });
+const T = "Shirts and Tops", B = "Bottoms", J = "Jackets", S = "Shoes", A = "Accessories", E = "Ethnic Wear";
+const white = it(T, "Dress shirt", "white"), tee = it(T, "Short-sleeve T-shirt", "white"), hoodie = it(T, "Hoodie", "pink and red", { pattern: "Graphic print" });
+const black = it(B, "Suit trousers", "black"), jeans = it(B, "Jeans", "blue"), oxford = it(S, "Dress shoes", "black"), trainers = it(S, "Low-top sneakers", "white"), slides = it(S, "Slide sandals", "navy blue");
+const tux = it(J, "Tuxedo jacket", "black"), puffer = it(J, "Puffer jacket", "blue"), belt = it(A, "Belt", "black"), watch = it(A, "Wristwatch", "silver");
+const kurta = it(E, "Kurta", "maroon"), churidar = it(E, "Churidar", "white"), jutti = it(E, "Mojari", "brown"), nehru = it(E, "Nehru jacket", "navy blue"), saree = it(E, "Saree", "red");
+const all = [white, tee, hoodie, black, jeans, oxford, trainers, slides, tux, puffer, belt, watch, kurta, churidar, jutti, nehru, saree];
+const made = combine(all, { min: 0 }), wears = (...x: any[]) => made.some((c: any) => x.every((i) => c.ids.includes(i.id)));
+
+Deno.test("colours are read from everyday words", () => {
+  assertEquals(coloursIn("sage green and off-white").map((c: any) => c.name), ["green", "white"]);
+  assertEquals(coloursIn("Navy blue").map((c: any) => c.name), ["navy"]);
+  assertEquals(coloursIn("dusty rose").map((c: any) => c.name), ["pink"]);
+  assert(colourMatch(read(white), read(black)) > .8);
+  assert(colourMatch(read(it(T, "Shirt", "red")), read(it(B, "Jeans", "green"))) < .4);
+});
+Deno.test("items land in the right place", () => {
+  assertEquals([white, black, tux, oxford, belt, kurta, churidar, nehru, jutti, saree].map((i) => read(i).slot), ["top", "bottom", "layer", "shoes", "extra", "top", "bottom", "layer", "shoes", "whole"]);
+  assert(read(tee).formal < read(white).formal && read(slides).formal < read(oxford).formal);
+});
+Deno.test("only wearable combinations are made, each once, from real items", () => {
+  assert(wears(white, black, oxford, tux) && wears(tee, jeans, trainers) && wears(kurta, churidar, jutti, nehru) && wears(saree, jutti));
+  assert(!wears(hoodie, black, oxford) && !wears(tux, hoodie) && !wears(black, slides) && !wears(kurta, trainers) && !wears(kurta, tux) && !wears(churidar, tee) && !wears(puffer, slides));
+  assertEquals(new Set(made.map((c: any) => c.key)).size, made.length);
+  for (const c of made as any[]) {
+    assert(c.ids.every((id: string) => all.some((i) => i.id === id)));
+    for (const s of ["top", "bottom", "layer", "shoes", "whole"]) assert(c.parts.filter((p: any) => p.slot === s).length <= 1);
+    assert(!(c.parts.some((p: any) => p.slot === "whole") && c.parts.some((p: any) => p.slot === "bottom")));
+    assert(c.occasions.length && describe(c));
+  }
+  assertEquals(combine(all).map((c: any) => c.key), combine([...all].reverse()).map((c: any) => c.key));      // same clothes, same answer
+});
+Deno.test("occasions and finishing touches make sense", () => {
+  const best = (...x: any[]) => made.find((c: any) => c.ids.length === x.length && x.every((i) => c.ids.includes(i.id))) as any;
+  assert(best(kurta, churidar, jutti).occasions.includes("Festive"));
+  assert(best(white, black, oxford).occasions.includes("Office") && !best(tee, jeans, trainers).occasions.includes("Office"));
+  assertEquals(new Set(finish(best(white, black, oxford), all)), new Set([belt.id, watch.id]));
+  assert(!finish(best(kurta, churidar, jutti), all).includes(belt.id));
+});
+Deno.test("the first page is varied and learns from dislikes", () => {
+  const tops = Array.from({ length: 6 }, (_, i) => it(T, "Shirt", ["white", "navy", "pink", "olive", "black", "light blue"][i])), lows = ["black", "beige", "grey"].map((c) => it(B, "Trousers", c)), feet = ["white", "brown"].map((c) => it(S, "Loafers", c));
+  const c = combine([...tops, ...lows, ...feet]), page = spread(c, 6);
+  assert(new Set(page.map((x: any) => x.ids[0])).size >= 5);
+  const bad = page[0].ids, again = spread(combine([...tops, ...lows, ...feet]), 1, { disliked: [bad, bad, bad] });
+  assert(again[0].key !== page[0].key);
+});
+Deno.test("buying advice follows the wardrobe", () => {
+  const shirts = ["white", "light blue", "pink", "grey"].map((c) => it(T, "Button-up shirt", c)), few = [...shirts, it(B, "Chinos", "beige"), it(B, "Jeans", "blue"), it(S, "Loafers", "brown"), it(S, "Sneakers", "white")];
+  const trousers = it(B, "Chinos", "navy"), r = verdict(few, trousers);
+  assertEquals(r.call, "buy");
+  assert(r.combos.every((c: any) => c.ids.includes(trousers.id)) && r.goesWith.length >= 5);
+  const twins = [it(T, "Button-up shirt", "blue"), it(T, "Long-sleeve button-up shirt", "blue"), ...few];
+  assertEquals(similar(twins, it(T, "Button-up shirt", "blue")).length, 2);
+  assertEquals(verdict(twins, it(T, "Button-up shirt", "blue")).call, "skip");
+  assertEquals(verdict([shirts[0]], it(T, "Shirt", "navy")).call, "skip");       // nothing to wear it with
+  assert(worth(few, it(A, "Belt", "brown")).accessory && worth(few, it(A, "Belt", "brown")).goesWith.length > 3);
+  assert(priority(few, trousers).priority > priority(twins, it(T, "Button-up shirt", "blue")).priority);
+});

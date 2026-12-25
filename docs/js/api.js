@@ -1,5 +1,5 @@
 // Everything that talks to Supabase or the weather service.
-import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js?v=20261225f";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js?v=20261225g";
 
 export const ready = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 export const sb = ready
@@ -31,25 +31,38 @@ export async function run(name, body) {
 }
 
 export async function loadAll(uid) {
-  const [profile, photos, items, outfits, wishlist] = await Promise.all([
+  const [profile, photos, items, outfits, combos, wishlist, cutouts, products, report] = await Promise.all([
     sb.from("profiles").select("*").eq("id", uid).single().then(ok),
     sb.from("photos").select("*").order("created_at").then(ok),
     sb.from("items").select("*").order("created_at").then(ok),
-    sb.from("outfits").select("*").order("created_at", { ascending: false }).limit(200).then(ok),
+    sb.from("outfits").select("*").neq("kind", "combo").order("created_at", { ascending: false }).limit(200).then(ok),
+    sb.from("outfits").select("*").eq("kind", "combo").order("created_at", { ascending: false }).limit(800).then(ok),
     sb.from("wishlist").select("*").then(ok),
+    sb.from("cutouts").select("*").then(ok),
+    sb.from("products").select("*").order("created_at", { ascending: false }).limit(200).then(ok),
+    sb.from("gap_reports").select("*").maybeSingle().then(ok),
   ]);
-  return { profile, photos, items, outfits, wishlist, urls: await photoUrls([...photos, ...lookFiles(uid, outfits)]) };
+  const S = { profile, photos, items, outfits: [...outfits, ...combos], wishlist, cutouts: Object.fromEntries(cutouts.map((c) => [c.item_id, c])), products, report };
+  return { ...S, urls: await allUrls(uid, S) };
+}
+/** Temporary links for every picture someone has. */
+export async function allUrls(uid, S) {
+  const [a, b] = await Promise.all([photoUrls([...S.photos, ...lookFiles(uid, S.outfits)]), photoUrls([
+    ...Object.values(S.cutouts).map((c) => ({ id: `cut-${c.item_id}`, path: c.path })),
+    ...S.products.flatMap((p) => [{ id: `product-${p.id}`, path: `${uid}/product-${p.id}` }, ...p.cut_width ? [{ id: `cut-${p.id}`, path: `${uid}/cut-${p.id}` }] : []]),
+  ], "garments")]);
+  return { ...a, ...b };
 }
 
 /** The saved pictures of outfits on a model, in the shape photoUrls expects. */
 export const lookFiles = (uid, outfits) => outfits.filter((o) => o.look_items).map((o) => ({ id: o.id, path: `${uid}/look-${o.id}.jpg` }));
 
 /** Private photos need temporary links. These last an hour. */
-export async function photoUrls(photos) {
+export async function photoUrls(photos, bucket = "wardrobe") {
   const urls = {};
   for (let i = 0; i < photos.length; i += 100) {
     const part = photos.slice(i, i + 100);
-    const links = ok(await sb.storage.from("wardrobe").createSignedUrls(part.map((p) => p.path), 3600));
+    const links = ok(await sb.storage.from(bucket).createSignedUrls(part.map((p) => p.path), 3600));
     links.forEach((l, n) => { if (l.signedUrl) urls[part[n].id] = l.signedUrl; });
   }
   return urls;
@@ -58,6 +71,11 @@ export async function photoUrls(photos) {
 export async function hashFile(file) {
   const d = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Saves one of our own cleaned-up or product pictures, apart from the original photos. */
+export async function saveGarment(path, blob) {
+  ok(await sb.storage.from("garments").upload(path, blob, { contentType: blob.type, upsert: true }));
 }
 
 /** Shrinks a photo to 1600px and re-saves it, which also removes its location data. */
@@ -84,12 +102,18 @@ export async function shrink(file) {
   return { blob, width: c.width, height: c.height };
 }
 
-/** Cuts one item out of its photo, as the text of a small JPEG. */
-export async function cutOut(url, box) {
+/** Opens a picture so its pixels can be read. */
+export async function picture(url) {
   const img = new Image();
   img.crossOrigin = "anonymous";
   img.src = url;
   try { await img.decode(); } catch { throw new Error("We couldn't open one of your photos. Please refresh and try again."); }
+  return img;
+}
+
+/** Cuts one item out of its photo, as the text of a small JPEG. */
+export async function cutOut(url, box) {
+  const img = await picture(url);
   const pad = 0.02, x = Math.max(0, box.x - pad), y = Math.max(0, box.y - pad);
   const w = (Math.min(1, box.x + box.w + pad) - x) * img.naturalWidth, h = (Math.min(1, box.y + box.h + pad) - y) * img.naturalHeight;
   const s = Math.min(1, 1024 / Math.max(w, h)), c = document.createElement("canvas");

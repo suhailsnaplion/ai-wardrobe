@@ -3,7 +3,7 @@
 Photograph the clothes you own, get a catalogue, and get new outfits from it.
 
 - `docs/`: the website. Plain HTML, CSS and JavaScript, served by GitHub Pages.
-- `supabase/`: the database, private photo storage, access rules and four server functions.
+- `supabase/`: the database, private photo storage, access rules and seven server functions.
 - `tests/`: a free local copy of everything, with made-up AI answers.
 
 Supabase holds accounts, photos and the catalogue. OpenAI does all the thinking: finding each item, writing its
@@ -45,6 +45,14 @@ Optional secrets, next to the OpenAI key:
 | `DAILY_LOOK_LIMIT` | 10 | Model pictures per person per day |
 | `DAILY_TOTAL_LOOK_LIMIT` | 50 | Model pictures per day for everyone together |
 
+| `DAILY_STYLE_LIMIT` | 40 | Stylist's notes, gap analyses and written verdicts per person per day |
+| `DAILY_PRODUCT_LIMIT` | 20 | Products checked per person per day |
+| `SERPAPI_KEY` | none | Finds real Myntra and Amazon products (serpapi.com). Without it, people get search links |
+| `DAILY_SHOP_LIMIT` | 12 | Product searches per person per day |
+| `DAILY_TOTAL_SHOP_LIMIT` | 30 | Product searches per day for everyone together |
+| `AMAZON_AFFILIATE_TAG` | none | Added to Amazon links |
+| `MYNTRA_AFFILIATE_PREFIX` | none | A link-wrapping address from an affiliate network, put in front of Myntra links |
+
 Anyone who signs up spends your OpenAI credit, up to these limits. Set a monthly budget in OpenAI too.
 
 ## Trying it without any accounts
@@ -57,11 +65,24 @@ deno run -A --no-lock tests/dev.ts
 ```bash
 deno test -A --no-check --no-lock tests/app_test.ts
 ```
+```bash
+deno test -A --no-check --no-lock tests/engine_test.ts
+```
+
+Add `--shops` to the first command to see made-up shop results.
+
+## Style Intelligence
+
+- `docs/js/engine.js` works out every outfit, gap and verdict with fixed rules, on the person's own device.
+- `docs/js/garments.js` lifts clothes off their backgrounds (also on the device, computers only) and lays outfits out.
+- `stylist` writes names, notes, gap ideas and verdicts. `check-product` reads a product. `shop` finds products.
+
+The cut-out tool in `docs/vendor/cutout/` is SlimSAM (Apache 2.0, from Xenova/slimsam-77-uniform) run by ONNX Runtime Web 1.31.1 (MIT).
 
 ## Changing the site
 
 Browsers keep old copies of files for a while. After changing anything in `docs/`, change the `?v=` number in
-`docs/index.html` and at the top of `docs/js/app.js` so everyone gets the new version.
+`docs/index.html` and in every file in `docs/js/` that mentions it, so everyone gets the new version.
 
 ## Never commit
 

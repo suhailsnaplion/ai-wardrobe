@@ -66,7 +66,7 @@ serve(async ({ admin, userId, body }) => {
     admin.from("wears").select("item_ids, worn_on").eq("user_id", userId).gte("worn_on", since).limit(30).then(ok),
     admin.from("outfits").select("title, item_ids, feedback_note").eq("user_id", userId).eq("feedback", "down")
       .order("created_at", { ascending: false }).limit(10).then(ok),
-    admin.from("outfits").select("item_ids").eq("user_id", userId).order("created_at", { ascending: false }).limit(12).then(ok),
+    admin.from("outfits").select("item_ids").eq("user_id", userId).neq("kind", "combo").order("created_at", { ascending: false }).limit(12).then(ok),
   ]);
   const usage = await claim(admin, userId, "suggest");
 

@@ -56,13 +56,15 @@ export function ok<T>(r: { data: T; error: unknown }): T {
 
 const limit = (name: string, fallback: number) => Number(Deno.env.get(name)) || fallback;
 
-export async function claim(admin: SupabaseClient, userId: string, kind: "photo" | "suggest" | "look"): Promise<number> {
-  const mine = { photo: limit("DAILY_PHOTO_LIMIT", 60), suggest: limit("DAILY_SUGGEST_LIMIT", 20), look: limit("DAILY_LOOK_LIMIT", 10) };
+export type Kind = "photo" | "suggest" | "look" | "style" | "product" | "shop";
+export async function claim(admin: SupabaseClient, userId: string, kind: Kind): Promise<number> {
+  const mine = {
+    photo: limit("DAILY_PHOTO_LIMIT", 60), suggest: limit("DAILY_SUGGEST_LIMIT", 20), look: limit("DAILY_LOOK_LIMIT", 10),
+    style: limit("DAILY_STYLE_LIMIT", 40), product: limit("DAILY_PRODUCT_LIMIT", 20), shop: limit("DAILY_SHOP_LIMIT", 12),
+  };
+  const all = { look: limit("DAILY_TOTAL_LOOK_LIMIT", 50), shop: limit("DAILY_TOTAL_SHOP_LIMIT", 30) } as Partial<Record<Kind, number>>;
   const id = ok(await admin.rpc("claim_ai_call", {
-    p_user: userId,
-    p_kind: kind,
-    p_user_limit: mine[kind],
-    p_total_limit: kind === "look" ? limit("DAILY_TOTAL_LOOK_LIMIT", 50) : limit("DAILY_TOTAL_LIMIT", 300),
+    p_user: userId, p_kind: kind, p_user_limit: mine[kind], p_total_limit: all[kind] ?? limit("DAILY_TOTAL_LIMIT", 300),
   }));
   if (!id) throw new Problem("You've reached today's limit. Please try again tomorrow.", 429);
   return id as number;
@@ -144,3 +146,7 @@ export const obj = (properties: Record<string, unknown>) => ({
 export const list = (items: unknown) => ({ type: "array", items });
 export const str = { type: "string" };
 export const maybe = (type: string) => ({ type: [type, "null"] });
+
+export const uuid = /^[0-9a-f-]{36}$/i;
+export const cut = (s: unknown, n: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+export const CATEGORIES = ["Shirts and Tops", "Bottoms", "Jackets", "Shoes", "Accessories", "Ethnic Wear", "Other"];

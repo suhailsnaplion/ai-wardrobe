@@ -1,8 +1,10 @@
-import { cutOut, explain, forecast, hashFile, loadAll, lookFiles, ok, photoUrls, ready, run, savePhoto, sb } from "./api.js?v=20261225f";
-import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225f";
+import { allUrls, cutOut, explain, forecast, hashFile, loadAll, lookFiles, ok, photoUrls, ready, run, savePhoto, sb } from "./api.js?v=20261225g";
+import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225g";
+import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225g";
 
+Object.assign(views, styleViews);
 const $ = (q) => document.querySelector(q);
-const fresh = () => ({ screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, dressing: [], uploading: null, weather: null, profile: null, uid: null });
+const fresh = () => ({ screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], cutouts: {}, products: [], report: null, style: freshStyle(), urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, dressing: [], uploading: null, weather: null, profile: null, uid: null });
 let shown = "", S = fresh(), lastFocus = null, linksAt = 0, working = false, recovering = false;
 const NO_NAV = ["setup", "welcome", "auth", "checkEmail", "newPassword", "onboarding", "closet", "celebration"];
 
@@ -21,7 +23,7 @@ function render() {
   document.body.classList.toggle("no-nav", nav.hidden);
   $("#landing-nav").hidden = S.screen !== "welcome";
   nav.querySelectorAll("[data-go]").forEach((b) => {
-    const on = b.dataset.go === S.screen;
+    const on = b.dataset.go === (["combos", "gaps", "check", "product"].includes(S.screen) ? "style" : S.screen);
     b.classList.toggle("active", on);
     on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
   });
@@ -42,6 +44,7 @@ function go(screen) {
   Object.assign(S, { screen, error: "" });
   render();
   scrollTo({ top: 0, behavior: "instant" });
+  style.arrived(screen);
 }
 function modal(html, wide) {
   if (!$("#modal-root").innerHTML) lastFocus = document.activeElement;
@@ -176,11 +179,18 @@ async function watchPhotos() {
     readPhotos();
   }
 }
+/** Clears away the cleaned-up pictures of items that are gone. */
+async function tidy(items) {
+  const paths = items.map((i) => S.cutouts[i.id]?.path).filter(Boolean);
+  items.forEach((i) => { delete S.cutouts[i.id]; });
+  if (paths.length) await sb.storage.from("garments").remove(paths);
+}
 async function removePhoto(p) {
   const n = S.items.filter((i) => i.photo_id === p.id).length;
   if (!confirm(n ? `Remove this photo and its ${n} catalogue ${n === 1 ? "item" : "items"}?` : "Remove this photo?")) return;
   ok(await sb.storage.from("wardrobe").remove([p.path]));
   ok(await sb.from("photos").delete().eq("id", p.id));
+  await tidy(S.items.filter((i) => i.photo_id === p.id));
   S.photos = S.photos.filter((x) => x !== p);
   S.items = ok(await sb.from("items").select("*").order("created_at"));
   render();
@@ -229,7 +239,7 @@ async function dress(id, again) {
     o.look_items = look_items;
     Object.assign(S.urls, links);
     if (!hasLook(S, o)) return;                                    // an item was swapped meanwhile
-    if (["home", "results", "saved"].includes(S.screen) && !$("#modal-root").innerHTML) modal(modals.look(S, o));
+    if (["home", "results", "saved", "combos"].includes(S.screen) && !$("#modal-root").innerHTML) modal(modals.look(S, o));
     else toast(`"${o.title}" is ready to see on a model.`);
   } catch (e) {
     if (S.uid === uid) { console.error(e); toast(explain(e)); }
@@ -304,6 +314,7 @@ const clicks = {
   delete: async (v) => {
     if (!confirm("Remove this item from your catalogue?")) return;
     ok(await sb.from("items").delete().eq("id", v));
+    await tidy(S.items.filter((i) => i.id === v || i.duplicate_of === v));
     S.items = S.items.filter((i) => i.id !== v && i.duplicate_of !== v);
     render();
   },
@@ -405,6 +416,9 @@ const forms = {
   },
 };
 
+const style = styleActions({ state: () => S, refresh, render, go, toast, modal, closeModal, change, upload, clicks, explain });
+Object.assign(forms, style.forms);
+
 document.addEventListener("click", async (e) => {
   if (e.target.closest(".app-header .brand") && S.screen !== "welcome") {
     e.preventDefault();
@@ -436,21 +450,23 @@ document.addEventListener("submit", async (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "files" && e.target.files.length) upload([...e.target.files]);
+  attempt(() => style.changed(e));
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "wardrobe-search") { S.search = e.target.value; render(); }
+  style.typed(e);
 });
 document.addEventListener("keydown", (e) => {
   if (!$("#modal-root").innerHTML) return;
   if (e.key === "Escape") return closeModal();
   if (e.key !== "Tab") return;
-  const f = [...$(".modal").querySelectorAll("button,input,select,textarea")].filter((x) => !x.disabled);
+  const f = [...$(".modal").querySelectorAll("button,input,select,textarea,a[href]")].filter((x) => !x.disabled);
   if (e.shiftKey && (document.activeElement === f[0] || document.activeElement === $(".modal"))) { e.preventDefault(); f.at(-1).focus(); }
   else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
 });
 // Private photo links expire after an hour, so renew them when someone comes back.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || !S.uid || Date.now() - linksAt < 45 * 60_000) return;
-  attempt(async () => { S.urls = await photoUrls([...S.photos, ...lookFiles(S.uid, S.outfits)]); linksAt = Date.now(); refresh(); });
+  attempt(async () => { S.urls = await allUrls(S.uid, S); linksAt = Date.now(); refresh(); });
 });
 start();

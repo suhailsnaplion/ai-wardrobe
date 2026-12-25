@@ -1,6 +1,6 @@
-import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261225p";
-import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225p";
-import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225p";
+import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261225q";
+import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225q";
+import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225q";
 
 Object.assign(views, styleViews);
 const $ = (q) => document.querySelector(q);
@@ -52,6 +52,13 @@ function modal(html, wide) {
   if (!$("#modal-root").innerHTML) lastFocus = document.activeElement;
   $("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true" tabindex="-1">${html}</div></div>`;
   $(".modal").focus();
+}
+/** Redraws an outfit's popup after it changes, if that popup is open. */
+function showing(id) {
+  if (!$(`#modal-root [data-showing="${id}"]`)) return;
+  const top = $(".modal").scrollTop;
+  modal(modals.outfit(S, find("outfits", id)), true);
+  $(".modal").scrollTop = top;
 }
 function closeModal() {
   $("#modal-root").innerHTML = "";
@@ -352,6 +359,7 @@ const clicks = {
     b.setAttribute("aria-pressed", S.profile[k].includes(v));
   },
   plan: (v) => { $("#plans").value = `I have a ${v.toLowerCase()} ${v === "Office" ? "day" : v === "Travel" ? "day" : v === "Date" ? "night" : "to go to"} coming up. Suggest an outfit.`; $("#plans").focus(); },
+  show: (v) => modal(modals.outfit(S, find("outfits", v)), true),
   item: (v) => modal(modals.item(S, find("items", v)), true),
   edit: (v) => modal(modals.edit(S, find("items", v))),
   colour: (v) => { $("#e-colour").value = v; },
@@ -388,7 +396,7 @@ const clicks = {
   },
   different: async (v) => { await change("items", v, { possible_duplicate_of: null }); nextDouble("Kept as two items."); },
   unmatch: async (v) => { await change("items", v, { duplicate_of: null }); closeModal(); render(); toast("Separated into two items."); },
-  up: async (v) => { const o = find("outfits", v), on = o.feedback !== "up"; await change("outfits", v, { feedback: on ? "up" : null, feedback_note: null }); render(); if (on) toast("Great choice. Noted."); },
+  up: async (v) => { const o = find("outfits", v), on = o.feedback !== "up"; await change("outfits", v, { feedback: on ? "up" : null, feedback_note: null }); render(); showing(v); if (on) toast("Great choice. Noted."); },
   down: (v) => modal(modals.down(find("outfits", v))),
   reason: (_, b) => { const on = b.classList.toggle("active"); b.setAttribute("aria-pressed", on); },
   sendDown: async (v) => {
@@ -398,7 +406,7 @@ const clicks = {
     render();
     toast("Got it, we'll learn your vibe.");
   },
-  save: async (v) => { const o = await change("outfits", v, { saved: !find("outfits", v).saved }); render(); toast(o.saved ? "Outfit saved." : "Removed from saved."); },
+  save: async (v) => { const o = await change("outfits", v, { saved: !find("outfits", v).saved }); render(); showing(v); toast(o.saved ? "Outfit saved." : "Removed from saved."); },
   wear: async (v) => {
     const o = find("outfits", v), on = o.for_date ?? iso();
     ok(await sb.from("wears").upsert({ outfit_id: v, item_ids: pieces(S, o).map((i) => i.id), worn_on: on }, { onConflict: "user_id,outfit_id,worn_on" }));

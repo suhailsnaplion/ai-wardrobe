@@ -1,8 +1,8 @@
 // Style Intelligence: Outfit Combinations, Wardrobe Gap Analysis and Shop Before You Buy.
-import { ok, picture, run, saveGarment, sb, shopLink, shrink } from "./api.js?v=20261225k";
-import { coloursIn, combine, describe, finish, keyOf, lookOf, looks, nameOf, OCCASIONS, priority, read, similar, spread, verdict, worth } from "./engine.js?v=20261225k";
-import { able, atOnce, lift, rest } from "./garments.js?v=20261225k";
-import { board, busy, CATS, cleaned, crop, esc, garment, gone, hasLook, mine, tryOn } from "./views.js?v=20261225k";
+import { ok, picture, run, saveGarment, sb, shopLink, shrink } from "./api.js?v=20261225l";
+import { coloursIn, combine, describe, finish, keyOf, lookOf, looks, nameOf, OCCASIONS, priority, read, similar, spread, verdict, worth } from "./engine.js?v=20261225l";
+import { able, atOnce, lift, rest } from "./garments.js?v=20261225l";
+import { board, busy, CATS, cleaned, crop, esc, garment, gone, hasLook, mine, minimum, outfitMedia, plenty, tryOn } from "./views.js?v=20261225l";
 
 const rupee = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
 const many = (n, one, more = one + "s") => `${n.toLocaleString("en-IN")} ${n === 1 ? one : more}`;
@@ -24,7 +24,7 @@ function everything(S) {
 const remember = (S, kind, id, make) => { const m = everything(S)[kind]; if (!m.has(id)) m.set(id, make()); return m.get(id); };
 /** The wearable core of a saved outfit, without its finishing touches, so it can be matched to the engine's version. */
 const coreOf = (S, o) => keyOf(o.item_ids.filter((id) => { const i = S.items.find((x) => x.id === id); return !i || read(i).slot !== "extra"; }));
-const rowsOf = (S) => { const m = new Map(); for (const o of S.outfits) if (o.kind === "combo") { const k = coreOf(S, o); if (!m.has(k) || o.saved || o.feedback) m.set(k, o); } return m; };
+const rowsOf = (S) => { const m = new Map(); for (const o of S.outfits) if (o.kind === "combo") { const k = coreOf(S, o); if (!m.has(k) || o.saved || o.feedback || o.look_items) m.set(k, o); } return m; };
 const byId = (S, ids) => ids.map((id) => S.items.find((i) => i.id === id)).filter(Boolean);
 const full = (S, c) => [...c.ids, ...remember(S, "worth", "x" + c.key, () => finish(c, everything(S).items))];
 
@@ -38,9 +38,12 @@ function page(S) {
     return !(r && r.score < 50) && !no.has(lookOf(c.parts)) && (V.occasion === "All" || (r?.occasions.length ? r.occasions : c.occasions).includes(V.occasion)) && (V.season === "Any" || !c.season.length || c.season.includes(V.season));
   });
   if (V.pageFor !== forKey) { V.page = []; V.pageFor = forKey; }
-  const good = looks(fine, new Set([...V.page, ...[...rows].filter(([, r]) => r.saved || r.feedback === "up").map(([k]) => k)]));
+  const pictured = new Set([...rows].filter(([, r]) => hasLook(S, r)).map(([k]) => k));
+  const good = looks(fine, new Set([...V.page, ...pictured, ...[...rows].filter(([, r]) => r.saved || r.feedback === "up").map(([k]) => k)]));
   const live = new Map(good.map((c) => [c.key, c]));
   V.page = V.page.filter((k) => live.has(k));
+  // Outfits that already have a model picture open the page, so nobody has to hunt for one they made.
+  if (!V.page.length) V.page = good.filter((c) => pictured.has(c.key)).slice(0, V.count).map((c) => c.key);
   if (V.page.length < Math.min(V.count, good.length)) {
     const sets = (f) => S.outfits.filter(f).map((o) => o.item_ids), shown = new Set(V.page);
     V.page.push(...spread(good.filter((c) => !shown.has(c.key)), V.count - V.page.length, { liked: sets((o) => o.feedback === "up" || o.saved), disliked: sets((o) => o.feedback === "down") }).map((c) => c.key));
@@ -58,9 +61,10 @@ function page(S) {
 const facts = (c) => ({ title: c.name ?? c.row?.title ?? nameOf(c), style: c.row?.reason ?? describe(c), score: c.row?.score ?? c.score, occasions: c.row?.occasions.length ? c.row.occasions : c.occasions });
 const badge = (n) => `<span class="score ${n >= 85 ? "top" : ""}" title="How well these pieces go together, out of 100"><b>${n}</b>% match</span>`;
 
+const model = (S, c) => c.row ? tryOn(S, c.row) : `<button class="btn try-on" data-combo-do="look" data-key="${esc(c.key)}">✦ See it on a model</button>`;
 const comboCard = (S, c) => {
   const f = facts(c), r = c.row;
-  return `<article class="outfit-card combo"><button class="combo-open" data-combo="${esc(c.key)}" aria-label="See the pieces in ${esc(f.title)}">${board(S, byId(S, full(S, c)))}${badge(f.score)}</button><div class="outfit-content"><div class="tags">${f.occasions.map((o) => `<span>${esc(o)}</span>`).join("")}</div><h3>${esc(f.title)}</h3><p class="muted">${esc(f.style)}</p><p class="outfit-names">${esc(byId(S, full(S, c)).map((i) => i.title).join(" · "))}</p><div class="outfit-buttons"><div class="feedback"><button data-combo-do="up" data-key="${esc(c.key)}" aria-pressed="${r?.feedback === "up"}">${r?.feedback === "up" ? "♥ Liked" : "♡ Like"}</button><button data-combo-do="down" data-key="${esc(c.key)}">Not for me</button></div><div class="outfit-actions"><button class="btn primary" data-combo-do="save" data-key="${esc(c.key)}" aria-pressed="${Boolean(r?.saved)}">${r?.saved ? "✓ Saved" : "Save outfit"}</button><button class="btn light" data-combo="${esc(c.key)}">See the pieces</button></div></div></div></article>`;
+  return `<article class="outfit-card combo">${r && hasLook(S, r) && !S.dressing.includes(r.id) ? `<div class="combo-open">${outfitMedia(S, r)}${badge(f.score)}</div>` : `<button class="combo-open" data-combo="${esc(c.key)}" aria-label="See the pieces in ${esc(f.title)}">${board(S, byId(S, full(S, c)))}${badge(f.score)}</button>`}<div class="outfit-content"><div class="tags">${f.occasions.map((o) => `<span>${esc(o)}</span>`).join("")}</div><h3>${esc(f.title)}</h3><p class="muted">${esc(f.style)}</p><p class="outfit-names">${esc(byId(S, full(S, c)).map((i) => i.title).join(" · "))}</p><div class="outfit-buttons">${model(S, c)}<div class="feedback"><button data-combo-do="up" data-key="${esc(c.key)}" aria-pressed="${r?.feedback === "up"}">${r?.feedback === "up" ? "♥ Liked" : "♡ Like"}</button><button data-combo-do="down" data-key="${esc(c.key)}">Not for me</button></div><div class="outfit-actions"><button class="btn primary" data-combo-do="save" data-key="${esc(c.key)}" aria-pressed="${Boolean(r?.saved)}">${r?.saved ? "✓ Saved" : "Save outfit"}</button><button class="btn light" data-combo="${esc(c.key)}">See the pieces</button></div></div></div></article>`;
 };
 const preparing = (S) => !S.style.preparing && !able() && mine(S).some((i) => !S.cutouts[i.id]) ? `<div class="prep"><div><strong>Want your clothes picture-perfect?</strong><p class="muted">Open this page once on a computer and we'll lift each piece off its background. The results will then show here too. This device doesn't have enough free memory for it.</p></div></div>` : S.style.preparing ? `<div class="prep" role="status">${busy("")}<div><strong>Getting your clothes picture-perfect: ${S.style.preparing.done} of ${S.style.preparing.all}</strong><p class="muted">We're lifting each piece off its background, on your device. It happens once, and you can keep browsing.</p></div></div>` : "";
 
@@ -77,6 +81,7 @@ export const styleViews = {
 
   combos: (S) => {
     const V = S.style, all = everything(S).all;
+    if (!plenty(S)) return `${back}<div class="eyebrow">Outfit Combinations</div><h1>Almost ready to mix and match.</h1>${minimum(S)}`;
     if (!all.length) return `${back}<h1>Outfit combinations.</h1>${empty(S)}`;
     const { list, total } = page(S), chip = (v, on, name, label = v) => `<button class="chip ${on ? "active" : ""}" aria-pressed="${on}" data-${name}="${v}">${label}</button>`;
     return `${back}<div class="row wrap"><div><div class="eyebrow">Outfit Combinations</div><h1>${many(total, "outfit")} to try.</h1><p class="lead">Every one uses only clothes you own, best matches first. Each look appears once, in its best version.</p></div></div>
@@ -172,7 +177,7 @@ export const styleModals = {
   combo: (S, c) => {
     const f = facts(c), items = byId(S, full(S, c)), k = esc(c.key), r = c.row;
     return `<div class="detail combo-detail"><div class="combo-open">${board(S, items)}${badge(f.score)}</div><div><div class="tags">${f.occasions.map((o) => `<span>${esc(o)}</span>`).join("")}</div><h2 style="margin:10px 0 6px">${esc(f.title)}</h2><p>${esc(f.style)}</p><h3>The pieces</h3><div class="parts">${items.map((i) => `<div class="part"><button data-item="${i.id}" aria-label="Open ${esc(i.title)}">${crop(S, i)}</button><div><strong>${esc(i.title)}</strong><small>${esc([i.colour, i.type].filter(Boolean).join(" · "))}</small>${S.cutouts[i.id] ? `<button class="small-link" data-original="${i.id}" data-key="${k}">${S.cutouts[i.id].use_original ? "Use the cut-out" : "Cut-out looks wrong? Use the photo"}</button>` : ""}</div></div>`).join("")}</div></div></div>
-<div class="outfit-buttons" style="margin-top:16px">${r ? tryOn(S, r) : `<button class="btn try-on" data-combo-do="look" data-key="${k}">✦ See it on a model</button>`}<div class="outfit-actions" style="margin-top:10px"><button class="btn primary" data-combo-do="save" data-key="${k}">${r?.saved ? "✓ Saved" : "Save outfit"}</button><button class="btn light" data-combo-do="wear" data-key="${k}">Wear this</button><button class="btn light" data-close>Close</button></div></div>`;
+<div class="outfit-buttons" style="margin-top:16px">${model(S, c)}<div class="outfit-actions" style="margin-top:10px"><button class="btn primary" data-combo-do="save" data-key="${k}">${r?.saved ? "✓ Saved" : "Save outfit"}</button><button class="btn light" data-combo-do="wear" data-key="${k}">Wear this</button><button class="btn light" data-close>Close</button></div></div>`;
   },
   fix: (p) => {
     const f = (id, label, max = 60) => `<div><label for="f-${id}">${label}</label><input id="f-${id}" maxlength="${max}" value="${esc(p[id])}"></div>`;
@@ -240,7 +245,7 @@ export function styleActions({ state, refresh, render, go, toast, modal, closeMo
   /** Asks for a stylist's notes on the outfits being looked at. Each is saved, so it's only asked for once. */
   async function notes() {
     const S = state(), v = S.style;
-    if (v.noting || v.notesOff || S.screen !== "combos") return;
+    if (v.noting || v.notesOff || S.screen !== "combos" || !plenty(S)) return;
     const rows = rowsOf(S), asked = page(S).list.filter((c) => !rows.has(c.key)).slice(0, PAGE);
     if (!asked.length) return;
     v.noting = true;
@@ -317,7 +322,7 @@ export function styleActions({ state, refresh, render, go, toast, modal, closeMo
     combo: (v) => modal(styleModals.combo(state(), combo(v)), true),
     comboDo: async (what, b) => {
       const S = state(), row = await keep(b.dataset.key), open = Boolean($("#modal-root").innerHTML);
-      if (what === "look") { closeModal(); return clicks.look(row.id); }
+      if (what === "look") return clicks.look(row.id);
       if (what === "down") return clicks.down(row.id);
       await clicks[what](row.id);
       render();

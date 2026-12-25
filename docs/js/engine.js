@@ -162,6 +162,21 @@ export function score(p) {
   };
 }
 
+/** How many different pieces of each kind someone needs before outfits are worth making. Change the numbers here. */
+export const LEAST = { top: 4, bottom: 4, layer: 4, shoes: 4 };
+/** What someone has towards that. Pieces that look the same count once, however often they were photographed. */
+export function stock(items, least = LEAST) {
+  const root = (i) => items.find((x) => x.id === i.duplicate_of) ?? i;
+  const all = items.filter((i) => !i.waiting).map((i) => ({ ...read(root(i)), title: root(i).title }));
+  const rows = Object.entries(least).map(([slot, need]) => {
+    // A dress or a full ethnic set does the job of both a top and a bottom.
+    const groups = new Map();
+    for (const x of all) if (x.slot === slot || (x.slot === "whole" && ["top", "bottom"].includes(slot))) groups.set(x.twin, [...groups.get(x.twin) ?? [], x]);
+    return { slot, need, have: groups.size, repeats: [...groups.values()].filter((g) => g.length > 1).map((g) => ({ title: g[0].title, times: g.length })) };
+  });
+  return { rows, ready: rows.every((r) => r.have >= r.need) };
+}
+
 export const keyOf = (ids) => [...ids].sort().join("|");
 export const GOOD = 75;       // below this, two people would probably disagree about the outfit
 

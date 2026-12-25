@@ -1,6 +1,6 @@
-import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261225k";
-import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225k";
-import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225k";
+import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261225l";
+import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225l";
+import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225l";
 
 Object.assign(views, styleViews);
 const $ = (q) => document.querySelector(q);
@@ -404,7 +404,11 @@ const clicks = {
     ok(await sb.from("wears").upsert({ outfit_id: v, item_ids: pieces(S, o).map((i) => i.id), worn_on: on }, { onConflict: "user_id,outfit_id,worn_on" }));
     toast("Looking good. We'll suggest something different next time.");
   },
-  look: (v) => { const o = find("outfits", v); hasLook(S, o) ? modal(modals.look(S, o)) : void dress(v); },
+  look: (v) => { const o = find("outfits", v); if (hasLook(S, o)) return modal(modals.look(S, o));
+    if ($("#modal-root").innerHTML) closeModal();
+    void dress(v);
+    toast("Making your picture. It will appear on the outfit's card.");
+  },
   relook: (v) => { closeModal(); void dress(v, true); },
   swap: (v) => modal(modals.swap(S, find("outfits", v))),
   swapOut: (v, b) => modal(modals.swapIn(S, find("outfits", b.dataset.outfit), find("items", v))),

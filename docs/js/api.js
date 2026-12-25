@@ -1,6 +1,6 @@
 // Everything that talks to Supabase or the weather service.
-import { SITE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js?v=20261225k";
-import { tagLink } from "./links.js?v=20261225k";
+import { SITE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js?v=20261225l";
+import { tagLink } from "./links.js?v=20261225l";
 
 export const ready = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);

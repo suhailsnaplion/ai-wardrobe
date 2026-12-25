@@ -102,3 +102,7 @@ Edit these in Supabase's table editor. Changes apply at once, with no code chang
 - `upgrade_requests`: who asked, when, and for what. After changing someone's `plan_id`, set `status` to `upgraded` so they can ask again later.
 
 Only pictures that work are counted. `DAILY_TOTAL_LOOK_LIMIT` still caps everyone together, so raise it as people upgrade.
+
+## How many clothes outfits need
+
+`LEAST` in `docs/js/engine.js` sets how many different tops, bottoms, jackets and shoes someone needs before outfits are made (4 of each). Pieces that look the same count once. A dress counts as both a top and a bottom.

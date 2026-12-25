@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { colourMatch, coloursIn, combine, describe, finish, lookOf, looks, nameOf, priority, read, similar, spread, verdict, worth } from "../docs/js/engine.js";
+import { colourMatch, coloursIn, combine, describe, finish, lookOf, looks, nameOf, priority, read, similar, spread, verdict, worth, stock } from "../docs/js/engine.js";
 
 let n = 0;
 const it = (category: string, type: string, colour: string, over = {}) => ({ id: `i${++n}`, category, type, title: `${colour} ${type}`, colour, pattern: "Plain", fabric: "", season: [], occasion: [], tags: [], ...over });
@@ -74,4 +74,15 @@ Deno.test("an outfit is never repeated, however often its clothes were photograp
   assert(new Set(once.map((c: any) => c.parts.find((p: any) => p.slot === "shoes").twin)).size >= 2);
   const liked = every.find((c: any) => !once.includes(c)) as any;
   assert(looks(every, new Set([liked.key])).some((c: any) => c.key === liked.key));
+});
+
+Deno.test("outfits wait for enough different clothes, and repeats count once", () => {
+  const tee = it(T, "T-shirt", "white"), same = [1, 2, 3].map(() => it(T, "Crew-neck T-shirt", "white")), copy = { ...it(T, "Shirt", "red"), duplicate_of: tee.id };
+  const lows = ["black", "blue", "beige", "grey"].map((c) => it(B, "Trousers", c)), feet = ["white", "black", "brown", "red"].map((c) => it(S, "Sneakers", c)), coats = ["black", "navy", "olive", "tan"].map((c) => it(J, "Bomber jacket", c));
+  const few = stock([tee, ...same, copy, ...lows, ...feet, ...coats]), top = few.rows.find((r: any) => r.slot === "top");
+  assertEquals([few.ready, top.have, top.repeats.map((r: any) => r.times)], [false, 1, [5]]);
+  assertEquals(few.rows.filter((r: any) => r.slot !== "top").map((r: any) => r.have), [4, 4, 4]);
+  const more = ["navy", "pink", "olive"].map((c) => it(T, "Shirt", c));
+  assert(stock([tee, ...more, ...lows, ...feet, ...coats]).ready);
+  assert(!stock([tee, ...more, ...lows, ...feet, ...coats.slice(1), { ...coats[0], waiting: true }]).ready);
 });

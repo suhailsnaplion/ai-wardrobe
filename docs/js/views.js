@@ -1,7 +1,7 @@
 // The screens. Each returns HTML; every piece of user or AI text goes through esc().
-import { shopLink } from "./api.js?v=20261225q";
-import { LEAST, read, stock as counted } from "./engine.js?v=20261225q";
-import { arrange } from "./garments.js?v=20261225q";
+import { shopLink } from "./api.js?v=20261225r";
+import { clash, readAll, LEAST, read, stock as counted } from "./engine.js?v=20261225r";
+import { arrange } from "./garments.js?v=20261225r";
 
 export const CATS = ["Shirts and Tops", "Bottoms", "Jackets", "Shoes", "Accessories", "Ethnic Wear", "Other"];
 export const SEASONS = ["Summer", "Monsoon", "Autumn", "Winter", "Spring"];
@@ -182,7 +182,8 @@ export const views = {
     const P = S.profile, W = S.weather, t = W?.[0], hour = new Date().getHours();
     const plan = [1, 2, 3].map((n) => S.outfits.find((o) => o.kind === "plan" && o.for_date === iso(n) && o.feedback !== "down"));
     const latest = S.outfits.find((o) => o.kind === "plan")?.batch;
-    const more = S.outfits.filter((o) => o.batch === latest && !o.for_date && o.feedback !== "down").slice(0, 3);
+    const known = new Map(readAll(mine(S)).map((x) => [x.id, x])), wearable = (o) => !clash(pieces(S, o).map((i) => known.get(i.id)).filter(Boolean));
+    const more = S.outfits.filter((o) => o.batch === latest && !o.for_date && o.feedback !== "down" && (o.saved || wearable(o))).slice(0, 3);
     const enough = plenty(S), miss = P.missing_piece;
     const works = (miss?.goes_with ?? []).filter((id) => mine(S).some((i) => i.id === id)).length;
     const planBtn = (label) => `<button class="btn primary" data-action="plan-days" ${S.busy || !enough ? "disabled" : ""}>${S.busy === "plan" ? busy("Styling your days…") : label}</button>`;

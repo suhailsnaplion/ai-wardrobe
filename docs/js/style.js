@@ -1,8 +1,8 @@
 // Style Intelligence: Outfit Combinations, Wardrobe Gap Analysis and Shop Before You Buy.
-import { ok, picture, run, saveGarment, sb, shopLink, shrink } from "./api.js?v=20261225q";
-import { coloursIn, combine, describe, finish, keyOf, lookOf, looks, nameOf, OCCASIONS, priority, read, similar, spread, verdict, worth } from "./engine.js?v=20261225q";
-import { able, atOnce, lift, rest } from "./garments.js?v=20261225q";
-import { board, busy, CATS, cleaned, crop, esc, garment, gone, hasLook, mine, minimum, outfitMedia, plenty, tryOn } from "./views.js?v=20261225q";
+import { ok, picture, run, saveGarment, sb, shopLink, shrink } from "./api.js?v=20261225r";
+import { coloursIn, combine, describe, finish, fits as meantFor, keyOf, lookOf, looks, nameOf, OCCASIONS, priority, read, similar, spread, verdict, worth } from "./engine.js?v=20261225r";
+import { able, atOnce, lift, rest } from "./garments.js?v=20261225r";
+import { board, busy, CATS, cleaned, crop, esc, garment, gone, hasLook, mine, minimum, outfitMedia, plenty, tryOn } from "./views.js?v=20261225r";
 
 const rupee = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
 const many = (n, one, more = one + "s") => `${n.toLocaleString("en-IN")} ${n === 1 ? one : more}`;
@@ -26,7 +26,9 @@ const remember = (S, kind, id, make) => { const m = everything(S)[kind]; if (!m.
 const coreOf = (S, o) => keyOf(o.item_ids.filter((id) => { const i = S.items.find((x) => x.id === id); return !i || read(i).slot !== "extra"; }));
 const rowsOf = (S) => { const m = new Map(); for (const o of S.outfits) if (o.kind === "combo") { const k = coreOf(S, o); if (!m.has(k) || o.saved || o.feedback || o.look_items) m.set(k, o); } return m; };
 const byId = (S, ids) => ids.map((id) => S.items.find((i) => i.id === id)).filter(Boolean);
-const full = (S, c) => [...c.ids, ...remember(S, "worth", "x" + c.key, () => finish(c, everything(S).items))];
+/** Too small in its photo to be anything but a blur, such as a ring in a full-length picture. */
+const speck = (S, i) => { const p = S.photos.find((x) => x.id === i.photo_id); return Boolean(p) && Math.sqrt(i.box.w * p.width * i.box.h * p.height) < 60; };
+const full = (S, c) => [...c.ids, ...remember(S, "worth", "x" + c.key, () => finish(c, everything(S).items.filter((i) => read(i).slot !== "extra" || !speck(S, i))))];
 
 /** Which combinations to show. The order is kept while someone browses, so cards never jump about. */
 function page(S) {
@@ -35,7 +37,7 @@ function page(S) {
   const no = new Set(every.filter((c) => rows.get(c.key)?.feedback === "down").map((c) => lookOf(c.parts)));
   const fine = every.filter((c) => {
     const r = rows.get(c.key);
-    return !(r && r.score < 50) && !no.has(lookOf(c.parts)) && (V.occasion === "All" || (r?.occasions.length ? r.occasions : c.occasions).includes(V.occasion)) && (V.season === "Any" || !c.season.length || c.season.includes(V.season));
+    return !(r && r.score < 50) && !no.has(lookOf(c.parts)) && (V.occasion === "All" || suited(c, r).includes(V.occasion)) && (V.season === "Any" || !c.season.length || c.season.includes(V.season));
   });
   if (V.pageFor !== forKey) { V.page = []; V.pageFor = forKey; }
   const pictured = new Set([...rows].filter(([, r]) => hasLook(S, r)).map(([k]) => k));
@@ -58,7 +60,9 @@ function page(S) {
   }
   return { list: V.page.map((k) => ({ ...live.get(k), row: rows.get(k), name: V.named.get(k) })), total: good.length };
 }
-const facts = (c) => ({ title: c.name ?? c.row?.title ?? nameOf(c), style: c.row?.reason ?? describe(c), score: c.row?.score ?? c.score, occasions: c.row?.occasions.length ? c.row.occasions : c.occasions });
+/** What an outfit is for: the stylist's notes, minus anything its own clothes aren't meant for. */
+const suited = (c, r) => { const said = (r?.occasions ?? []).filter((o) => meantFor(c.parts.filter((x) => x.slot !== "extra"), o)); return said.length ? said : c.occasions; };
+const facts = (c) => ({ title: c.name ?? c.row?.title ?? nameOf(c), style: c.row?.reason ?? describe(c), score: c.row?.score ?? c.score, occasions: suited(c, c.row) });
 const badge = (n) => `<span class="score ${n >= 85 ? "top" : ""}" title="How well these pieces go together, out of 100"><b>${n}</b>% match</span>`;
 
 const model = (S, c) => c.row ? tryOn(S, c.row) : `<button class="btn try-on" data-combo-do="look" data-key="${esc(c.key)}">✦ See it on a model</button>`;

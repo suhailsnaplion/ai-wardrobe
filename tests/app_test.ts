@@ -132,6 +132,21 @@ test("a plan fills all three days and saves the missing piece", async () => {
   assertEquals(data!.missing_piece.goes_with.length, 2);
 });
 
+test("the planner refuses clothes nobody wears together, and still fills every day", async () => {
+  const u = await user(), photo = await u.photo();
+  s.ai.answer = () => ({ people: [], items: look() });
+  await u.call("analyze-photo", { photo_id: photo });
+  const [base] = await u.items(), add = async (category: string, title: string, type: string, colour: string, occasion: string[]) => (await u.sb.from("items").insert({ photo_id: base.photo_id, box: base.box, category, title, type, colour, pattern: "Plain", occasion }).select().single()).data!.id;
+  const polo = await add("Shirts and Tops", "Purple polo", "Polo shirt", "Purple", ["Casual"]), tux = await add("Jackets", "Black tuxedo", "Tuxedo jacket", "Black", ["Party"]);
+  await add("Bottoms", "Blue jeans", "Jeans", "Blue", ["Casual"]);
+  const order = (await u.items()).sort((a: any, b: any) => a.created_at < b.created_at ? -1 : 1).map((i: any) => i.id), n = (id: string) => order.indexOf(id) + 1;
+  s.ai.answer = () => outfits([[n(polo), 2, 3, n(tux)], 1]);
+  const r = await u.call("suggest", { kind: "plan", days });
+  assertEquals(r.outfits.map((o: any) => o.for_date).filter(Boolean).sort(), days.map((d) => d.date));
+  assert(r.outfits.every((o: any) => !o.item_ids.includes(tux)));
+  assert(s.ai.requests.at(-1).input[0].content[0].text.includes("Rejected"));
+});
+
 test("an outfit is pictured once, only for its owner, and again after a swap", async () => {
   const u = await user(), other = await user();
   s.ai.answer = () => ({ people: [], items: look() });

@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { colourMatch, coloursIn, combine, describe, finish, lookOf, looks, nameOf, priority, read, similar, spread, verdict, worth, stock } from "../docs/js/engine.js";
+import { clash, readAll, colourMatch, coloursIn, combine, describe, finish, lookOf, looks, nameOf, priority, read, similar, spread, verdict, worth, stock } from "../docs/js/engine.js";
 
 let n = 0;
 const it = (category: string, type: string, colour: string, over = {}) => ({ id: `i${++n}`, category, type, title: `${colour} ${type}`, colour, pattern: "Plain", fabric: "", season: [], occasion: [], tags: [], ...over });
@@ -85,4 +85,25 @@ Deno.test("outfits wait for enough different clothes, and repeats count once", (
   const more = ["navy", "pink", "olive"].map((c) => it(T, "Shirt", c));
   assert(stock([tee, ...more, ...lows, ...feet]).ready);                       // no jackets needed
   assert(!stock([tee, ...more, ...lows, ...feet.slice(1), { ...feet[0], waiting: true }]).ready);
+});
+
+Deno.test("clothes from different dress codes are never combined", () => {
+  const set = { photo_id: "kurta-photo" }, evening = { photo_id: "tux-photo" };
+  const polo = it(T, "Polo shirt", "purple"), rose = it(T, "Long-sleeved button-up shirt", "dusty rose"), dress = it(T, "Dress shirt", "white", evening), plainTee = it(T, "T-shirt", "white");
+  const pyjama = it(B, "Trousers", "white", set), suitTrousers = it(B, "Trousers", "black", { ...evening, tags: ["formal", "tailored"] }), denim = it(B, "Jeans", "blue"), chinos = it(B, "Chinos", "beige");
+  const longKurta = it(E, "Kurta", "white", { ...set, occasion: ["Festive"] }), bandi = it(E, "Nehru-style jacket", "ivory", { ...set, pattern: "embroidery" });
+  const tuxedo = it(J, "Tuxedo jacket", "black", evening), vest = it(J, "Waistcoat", "black", evening), bomber = it(J, "Bomber jacket", "olive");
+  const loafers = it(S, "Loafers", "black"), kicks = it(S, "Low-top sneakers", "white"), formal = it(S, "Dress shoes", "black"), hood = it(T, "Hoodie", "grey");
+  const every = [polo, rose, dress, plainTee, hood, pyjama, suitTrousers, denim, chinos, longKurta, bandi, tuxedo, vest, bomber, loafers, kicks, formal], list = combine(every, { min: 0 }) as any[];
+  const worn = (...x: any[]) => list.some((c) => x.every((i) => c.ids.includes(i.id)));
+  for (const bad of [[polo, tuxedo], [polo, vest], [plainTee, tuxedo], [rose, tuxedo], [hood, tuxedo], [polo, suitTrousers], [plainTee, suitTrousers], [denim, tuxedo], [chinos, tuxedo], [kicks, tuxedo], [bomber, suitTrousers],
+    [pyjama, polo], [pyjama, plainTee], [pyjama, rose], [pyjama, dress], [pyjama, tuxedo], [pyjama, bomber], [longKurta, denim], [longKurta, kicks], [longKurta, tuxedo], [bandi, polo], [bandi, rose], [plainTee, formal], [hood, loafers], [denim, formal]]) {
+    assert(!worn(...bad), bad.map((x) => x.title).join(" + "));
+  }
+  assert(worn(dress, suitTrousers, formal, tuxedo, vest) && worn(longKurta, pyjama, bandi, loafers) && worn(polo, denim, kicks) && worn(polo, chinos, loafers) && worn(plainTee, denim, kicks, bomber) && worn(rose, chinos, loafers));
+  assert(list.filter((c) => c.ids.includes(vest.id)).every((c) => c.ids.includes(tuxedo.id)));       // a three-piece stays together
+  const known = readAll(every), check = (...x: any[]) => clash(x.map((i) => known.find((k: any) => k.id === i.id)));
+  assert(check(polo, suitTrousers, tuxedo, loafers) && check(pyjama, plainTee, kicks) && check(dress, suitTrousers, tuxedo, bomber, formal));
+  assertEquals(check(dress, suitTrousers, tuxedo, vest, formal), null);
+  assert(clash(readAll([it(T, "Polo shirt", "black", { occasion: ["Casual"] }), it(B, "Trousers", "white", { occasion: ["Office", "Festive"] })])));
 });

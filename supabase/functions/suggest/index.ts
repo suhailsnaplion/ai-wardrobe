@@ -1,5 +1,7 @@
 // Asks OpenAI for outfits from the user's own catalogue, then checks each one is real and wearable.
 import { askOpenAI, claim, list, maybe, obj, ok, Problem, serve, str } from "../_shared/common.ts";
+// The same dressing rules the website uses, so both always agree.
+import { clash, combine, describe, looks, nameOf, readAll, spread } from "../../../docs/js/engine.js";
 
 const numbers = list({ type: "integer" });
 const schema = obj({
@@ -12,6 +14,14 @@ const INSTRUCTIONS = `You are a practical, warm personal stylist. Build outfits 
 
 - Every outfit must be wearable: a top and a bottom, or a full ethnic or one-piece look, plus shoes if the wardrobe has
   any. Add a jacket or accessories only when they help.
+- Keep to one dress code per outfit. wear_as says what each piece really is. These are hard rules, whatever the colours:
+  - tuxedo, suit jacket or waistcoat: only with a dress shirt or plain long-sleeved shirt, matching tailored trousers and
+    formal shoes or loafers. Never with a polo, T-shirt, hoodie, jeans, casual trousers or a kurta pyjama.
+  - pyjama (from a kurta set): only with a kurta. Never with a shirt, polo, T-shirt, blazer or western jacket.
+  - kurta: with its pyjama, and a Nehru jacket if there is one. Never with a western jacket or sneakers.
+  - tailored trousers: only with shirts, fine knits and formal shoes or loafers. Never with a T-shirt, polo or sneakers.
+  - dress shoes: only with shirts and trousers. T-shirts and hoodies go with sneakers, never formal shoes.
+  - Pieces whose saved occasions have nothing in common don't belong together.
 - Every outfit must be a different combination. People repeat the same few outfits, so spread your choices across the
   wardrobe, favour fresh pairings, and avoid items and pairings worn recently.
 - Suit the weather, season, place and occasion. Lean towards the owner's preferred colours and styles, and learn from
@@ -33,7 +43,7 @@ type Answer = {
 const cut = (s: unknown, n: number) => String(s ?? "").trim().slice(0, n);
 
 /** Why an outfit can't be used, or null if it's fine. */
-export function problemWith(nums: number[], items: Item[], used: Set<string>): string | null {
+export function problemWith(nums: number[], items: Item[], used: Set<string>, known = readAll(items)): string | null {
   const picked = nums.map((n) => items[n - 1]);
   if (!nums.length || picked.some((p) => !p)) return "uses a number that isn't in the wardrobe";
   if (new Set(nums).size !== nums.length) return "lists an item twice";
@@ -42,7 +52,8 @@ export function problemWith(nums: number[], items: Item[], used: Set<string>): s
   if (!count("Ethnic Wear") && !count("Other") && !(count("Shirts and Tops") && count("Bottoms"))) return "needs a top and a bottom";
   if (count("Shoes") > 1 || count("Bottoms") > 1) return "has two pairs of shoes or two bottoms";
   if (!count("Shoes") && items.some((i) => i.category === "Shoes")) return "has no shoes";
-  return null;
+  const why = clash(nums.map((n) => known[n - 1]));
+  return why ? `${why}, which people don't wear together` : null;
 }
 const keyOf = (nums: number[]) => [...nums].sort((a, b) => a - b).join(",");
 
@@ -56,7 +67,7 @@ serve(async ({ admin, userId, body }) => {
   if (kind === "plan" && days.length !== 3) throw new Problem("The three days to plan are missing.");
 
   const items = (ok(await admin.from("items")
-    .select("id, title, description, category, type, colour, pattern, fabric, season, occasion, tags, hidden_note, unsure_fields")
+    .select("id, photo_id, title, description, category, type, colour, pattern, fabric, season, occasion, tags, hidden_note, unsure_fields")
     .eq("user_id", userId).eq("waiting", false).is("duplicate_of", null).order("created_at").limit(400)) ?? []) as Item[];
   if (items.length < 2) throw new Problem("Add a few more clothes first, then we can build outfits.");
 
@@ -70,6 +81,7 @@ serve(async ({ admin, userId, body }) => {
   ]);
   const usage = await claim(admin, userId, "suggest");
 
+  const known = readAll(items);
   const number = new Map(items.map((i, n) => [i.id, n + 1]));
   const nums = (ids: string[]) => ids.map((i) => number.get(i)).filter(Boolean);
   const want = kind === "plan" ? 6 : 5;
@@ -84,7 +96,7 @@ serve(async ({ admin, userId, body }) => {
     `Worn in the last two weeks: ${JSON.stringify(wears?.map((w) => ({ on: w.worn_on, items: nums(w.item_ids) })))}`,
     `Suggested recently, so avoid repeating: ${JSON.stringify(recent?.map((o) => nums(o.item_ids)))}`,
     `Disliked: ${JSON.stringify(disliked?.map((o) => ({ items: nums(o.item_ids), why: o.feedback_note })))}`,
-    `Wardrobe:\n${items.map(({ id: _, ...i }, n) => JSON.stringify({ number: n + 1, ...i })).join("\n")}`,
+    `Wardrobe:\n${items.map(({ id: _, photo_id: __, ...i }, n) => JSON.stringify({ number: n + 1, wear_as: known[n].sort || undefined, ...i })).join("\n")}`,
   ].join("\n");
 
   const good: Outfit[] = [], used = new Set<string>(), daysDone = new Set<number>();
@@ -105,7 +117,7 @@ serve(async ({ admin, userId, body }) => {
     note = answer.note;
     rejected = [];
     for (const o of answer.outfits) {
-      const why = problemWith(o.item_numbers, items, used);
+      const why = problemWith(o.item_numbers, items, used, known);
       if (why) rejected.push(`"${cut(o.title, 40)}" ${why}`);
       else if (good.length < want) {
         const day = kind === "plan" && o.day && o.day >= 1 && o.day <= 3 && !daysDone.has(o.day) ? o.day : null;
@@ -115,6 +127,13 @@ serve(async ({ admin, userId, body }) => {
       }
     }
     if (good.length >= want || !rejected.length) break;
+  }
+  if (kind === "plan" && good.length < 3) {      // never leave a day empty while the wardrobe has checked outfits to offer
+    const lately = new Set((recent ?? []).map((o) => keyOf(nums(o.item_ids) as number[])));
+    const spare = looks(combine(items)).filter((c) => !used.has(keyOf(nums(c.ids) as number[])) && !lately.has(keyOf(nums(c.ids) as number[])));
+    for (const c of spread(spare, 3 - good.length, { disliked: (disliked ?? []).map((o) => o.item_ids) })) {
+      good.push({ title: nameOf(c), reason: describe(c), occasion: c.occasions[0], item_numbers: nums(c.ids) as number[], day: null });
+    }
   }
   if (!good.length) throw new Problem(note || "We couldn't build a complete outfit yet. Try adding a top, a bottom and shoes.", 422);
   if (kind === "plan") {      // make sure tomorrow is filled first

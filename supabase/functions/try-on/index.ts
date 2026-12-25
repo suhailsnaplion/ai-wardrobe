@@ -6,8 +6,15 @@ const uuid = /^[0-9a-f-]{36}$/i;
 const cut = (s: unknown, n: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 const MODEL: Record<string, string> = { Man: "an adult man", Woman: "an adult woman" };
 
+const BUILD: Record<string, string> = {
+  Slim: "a slim build", Average: "an average build", Athletic: "an athletic build",
+  Broad: "a broad, solid build", Curvy: "a curvy build", "Plus size": "a plus-size build",
+};
+type Shape = { gender: string; height_cm: number | null; build: string };
+
 // deno-lint-ignore no-explicit-any
-function prompt(items: any[], gender: string) {
+function prompt(items: any[], { gender, height_cm, build }: Shape) {
+  const body = [height_cm && `about ${height_cm} cm tall`, BUILD[build] && `with ${BUILD[build]}`].filter(Boolean).join(", ");
   const has = (c: string) => items.some((i) => i.category === c);
   const clothes = items.map((i, n) =>
     `Image ${n + 1}: ${cut(i.title, 80)} (${[i.category, i.colour, i.pattern, i.fabric].filter(Boolean).map((x) => cut(x, 60)).join(", ")}). ` +
@@ -25,7 +32,7 @@ Clothes:
 - Add no other clothes, accessories, text, logos or watermarks.${has("Shoes") ? "" : " Use plain neutral shoes, as none are given."}
 
 Model:
-- An invented person who resembles nobody in the images. Never copy a face, hair, body or tattoo from them.
+- An invented person who resembles nobody in the images. Never copy a face, hair, body or tattoo from them.${body ? `\n- ${body[0].toUpperCase()}${body.slice(1)}. Keep these proportions true to life, not idealised, and let the clothes fit and drape accordingly.` : ""}
 - Standing straight, facing the camera, arms relaxed, neutral expression, the whole body in frame from head to shoes.
 
 Setting: plain warm off-white studio, soft even light, true colours, a soft shadow on the floor.
@@ -59,14 +66,14 @@ serve(async ({ admin, userId, body }) => {
     }
     return { image_url: `data:image/jpeg;base64,${jpeg}` };
   });
-  const profile = ok(await admin.from("profiles").select("gender").eq("id", userId).single());
+  const profile = ok(await admin.from("profiles").select("gender, height_cm, build").eq("id", userId).single());
 
   const usage = await claim(admin, userId, "look");
   let data;
   try {
     data = await callOpenAI("images/edits", {
       model: Deno.env.get("OPENAI_IMAGE_MODEL") ?? "gpt-image-2.6-sunburst",
-      prompt: prompt(items, profile?.gender ?? ""),
+      prompt: prompt(items, profile ?? { gender: "", height_cm: null, build: "" }),
       images, n: 1, size: "1024x1536", quality: Deno.env.get("OPENAI_IMAGE_QUALITY") ?? "medium",
       output_format: "jpeg", output_compression: 88, store: false,
     }, 140_000);

@@ -159,7 +159,11 @@ test("an outfit is pictured once, only for its owner, and again after a swap", a
   assert((await other.sb.storage.from("wardrobe").download(file)).error);
   await ask();
   assertEquals(s.ai.requests.length, n);                           // already made
+  assert(!r.prompt.includes("cm tall"));
+  assertEquals((await u.sb.from("profiles").update({ gender: "Woman", height_cm: 165, build: "Curvy" }).eq("id", u.id)).error, null);
+  assert((await u.sb.from("profiles").update({ height_cm: 900 }).eq("id", u.id)).error);
   await ask({ again: true });
+  assert(s.ai.requests.at(-1).prompt.includes("- About 165 cm tall, with a curvy build."));
   await u.sb.from("outfits").update({ item_ids: [ids[3], ids[1], ids[2]] }).eq("id", o.id);
   await ask();
   assertEquals([s.ai.requests.length, await looks()], [n + 2, 3]);

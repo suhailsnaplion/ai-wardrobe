@@ -1,5 +1,5 @@
-import { cutOut, explain, forecast, hashFile, loadAll, lookFiles, ok, photoUrls, ready, run, savePhoto, sb } from "./api.js?v=20261225d";
-import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225d";
+import { cutOut, explain, forecast, hashFile, loadAll, lookFiles, ok, photoUrls, ready, run, savePhoto, sb } from "./api.js?v=20261225e";
+import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225e";
 
 const $ = (q) => document.querySelector(q);
 const fresh = () => ({ screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, dressing: [], uploading: null, weather: null, profile: null, uid: null });
@@ -66,7 +66,12 @@ async function change(table, id, values) {
 // ---------- signing in ----------
 async function enter(session) {
   S = { ...fresh(), uid: session.user.id, email: session.user.email };
-  const uid = S.uid, all = await loadAll(uid);
+  const uid = S.uid;
+  let all;
+  try { all = await loadAll(uid); } catch (e) {
+    if (e.code !== "PGRST116") throw e;
+    return void await sb.auth.signOut({ scope: "local" });         // no profile: the account was deleted on another device
+  }
   if (S.uid !== uid || recovering) return;
   Object.assign(S, all);
   linksAt = Date.now();
@@ -235,7 +240,7 @@ async function dress(id, again) {
 
 function readProfile() {
   const age = $("#age").value ? Number($("#age").value) : null;
-  const v = { name: $("#name").value.trim(), age, gender: $("#gender").value, city: $("#city").value.trim() };
+  const v = { name: $("#name").value.trim(), age, gender: $("#gender").value, height_cm: Number($("#height").value) || null, build: $("#build").value, city: $("#city").value.trim() };
   if (!v.name) throw new Error("Please add your name.");
   if (age !== null && !(Number.isInteger(age) && age >= 13 && age <= 100)) throw new Error("Age must be between 13 and 100.");
   return v;

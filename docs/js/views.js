@@ -6,6 +6,9 @@ const COLOURS = { Black: "#111", White: "#fff", Grey: "#888", Navy: "#1c2a4a", B
 const PREF_COLOURS = ["Pastel", "Bold", "Neutrals", "Earthy", "Monochrome", "Mix it up"];
 const PREF_STYLES = ["Casual", "Streetwear", "Minimal", "Classy", "Ethnic", "Party"];
 const GENDERS = ["", "Man", "Woman", "Non-binary", "Prefer to self-describe"];
+const BUILDS = ["", "Slim", "Average", "Athletic", "Broad", "Curvy", "Plus size"];
+// 4'6" to 6'8", saved in centimetres
+const HEIGHTS = Array.from({ length: 27 }, (_, n) => n + 54).map((i) => [Math.round(i * 2.54), `${Math.floor(i / 12)}'${i % 12}" (${Math.round(i * 2.54)} cm)`]);
 const stock = (id) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=700&q=85`;
 export const TARGET = 10;
 
@@ -172,7 +175,7 @@ ${more.length ? `<div class="section-heading"><div><h2>More ways to wear it</h2>
 
 const profileFields = (S) => {
   const P = S.profile;
-  return `<div class="two-col"><div><label for="name">Name</label><input id="name" autocomplete="given-name" maxlength="60" value="${esc(P.name)}"></div><div><label for="email">Email</label><input id="email" disabled value="${esc(S.email)}"></div><div><label for="age">Age (optional)</label><input id="age" type="number" min="13" max="100" value="${esc(P.age)}"></div><div><label for="gender">Gender (optional)</label><select id="gender">${GENDERS.map((x) => `<option value="${x}" ${x === P.gender ? "selected" : ""}>${x || "Prefer not to say"}</option>`).join("")}</select></div></div><label for="city">City</label><input id="city" maxlength="80" value="${esc(P.city)}" placeholder="Enter your city, for the weather">`;
+  return `<div class="two-col"><div><label for="name">Name</label><input id="name" autocomplete="given-name" maxlength="60" value="${esc(P.name)}"></div><div><label for="email">Email</label><input id="email" disabled value="${esc(S.email)}"></div><div><label for="age">Age (optional)</label><input id="age" type="number" min="13" max="100" value="${esc(P.age)}"></div><div><label for="gender">Gender (optional)</label><select id="gender">${GENDERS.map((x) => `<option value="${x}" ${x === P.gender ? "selected" : ""}>${x || "Prefer not to say"}</option>`).join("")}</select></div><div><label for="height">Height (optional)</label><select id="height"><option value="">Prefer not to say</option>${HEIGHTS.map(([cm, text]) => `<option value="${cm}" ${cm === P.height_cm ? "selected" : ""}>${esc(text)}</option>`).join("")}</select></div><div><label for="build">Build (optional)</label><select id="build">${BUILDS.map((x) => `<option value="${x}" ${x === P.build ? "selected" : ""}>${x || "Prefer not to say"}</option>`).join("")}</select></div></div><p class="muted" style="font-size:13px;margin:8px 0 0">Height and build shape the dummy model, so outfits look closer to how they'd sit on you.</p><label for="city">City</label><input id="city" maxlength="80" value="${esc(P.city)}" placeholder="Enter your city, for the weather">`;
 };
 const prefs = (P) => `<h3 style="margin-top:20px">Colours</h3><div class="chips">${chips(PREF_COLOURS, P.colours, 'data-toggle="colours"')}</div><h3>Style</h3><div class="chips">${chips(PREF_STYLES, P.styles, 'data-toggle="styles"')}</div>`;
 

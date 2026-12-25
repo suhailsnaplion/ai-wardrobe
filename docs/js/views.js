@@ -1,6 +1,6 @@
 // The screens. Each returns HTML; every piece of user or AI text goes through esc().
-import { read } from "./engine.js?v=20261225g";
-import { arrange } from "./garments.js?v=20261225g";
+import { read } from "./engine.js?v=20261225h";
+import { arrange } from "./garments.js?v=20261225h";
 
 export const CATS = ["Shirts and Tops", "Bottoms", "Jackets", "Shoes", "Accessories", "Ethnic Wear", "Other"];
 export const SEASONS = ["Summer", "Monsoon", "Autumn", "Winter", "Spring"];

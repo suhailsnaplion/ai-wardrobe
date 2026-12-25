@@ -20,7 +20,7 @@ let count = 0;
 function helper() {
   const free = helpers.find((h) => !h.jobs.size);
   if (free || helpers.length === HELPERS) return free ?? helpers.reduce((a, b) => a.jobs.size <= b.jobs.size ? a : b);
-  const h = { jobs: new Map(), worker: new Worker(new URL("./cutout-worker.js?v=20261225g", import.meta.url), { type: "module" }) };
+  const h = { jobs: new Map(), worker: new Worker(new URL("./cutout-worker.js?v=20261225h", import.meta.url), { type: "module" }) };
   h.worker.onmessage = ({ data }) => { const j = h.jobs.get(data.id); h.jobs.delete(data.id); data.error ? j?.no(new Error(data.error)) : j?.yes(data); };
   h.stop = (why) => {
     if (helpers.includes(h)) helpers.splice(helpers.indexOf(h), 1);

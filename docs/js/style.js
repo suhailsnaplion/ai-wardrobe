@@ -1,8 +1,8 @@
 // Style Intelligence: Outfit Combinations, Wardrobe Gap Analysis and Shop Before You Buy.
-import { ok, picture, run, saveGarment, sb, shrink } from "./api.js?v=20261225g";
-import { coloursIn, combine, describe, finish, keyOf, nameOf, OCCASIONS, priority, read, similar, spread, verdict, worth } from "./engine.js?v=20261225g";
-import { able, atOnce, lift, rest } from "./garments.js?v=20261225g";
-import { board, busy, CATS, cleaned, crop, esc, garment, gone, hasLook, mine, tryOn } from "./views.js?v=20261225g";
+import { ok, picture, run, saveGarment, sb, shrink } from "./api.js?v=20261225h";
+import { coloursIn, combine, describe, finish, keyOf, nameOf, OCCASIONS, priority, read, similar, spread, verdict, worth } from "./engine.js?v=20261225h";
+import { able, atOnce, lift, rest } from "./garments.js?v=20261225h";
+import { board, busy, CATS, cleaned, crop, esc, garment, gone, hasLook, mine, tryOn } from "./views.js?v=20261225h";
 
 const rupee = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
 const many = (n, one, more = one + "s") => `${n.toLocaleString("en-IN")} ${n === 1 ? one : more}`;
@@ -53,9 +53,14 @@ const comboCard = (S, c) => {
 const preparing = (S) => !S.style.preparing && !able() && mine(S).some((i) => !S.cutouts[i.id]) ? `<div class="prep"><div><strong>Want your clothes picture-perfect?</strong><p class="muted">Open this page once on a computer and we'll lift each piece off its background. The results will then show here too. This device doesn't have enough free memory for it.</p></div></div>` : S.style.preparing ? `<div class="prep" role="status">${busy("")}<div><strong>Getting your clothes picture-perfect: ${S.style.preparing.done} of ${S.style.preparing.all}</strong><p class="muted">We're lifting each piece off its background, on your device. It happens once, and you can keep browsing.</p></div></div>` : "";
 
 export const styleViews = {
-  style: (S) => {
-    const n = everything(S).all.length, card = (go, icon, title, text, foot) => `<button class="style-card" data-go="${go}"><span class="sparkle-icon" aria-hidden="true">${icon}</span><h2>${title}</h2><p>${text}</p><span class="style-foot">${foot} <span aria-hidden="true">→</span></span></button>`;
-    return `<div class="eyebrow">Style Intelligence</div><h1>Your wardrobe, understood better.</h1><p class="lead">See everything your clothes can do, what they're missing, and whether that next purchase is worth it.</p><div class="style-grid">${card("combos", "❖", "Outfit Combinations", "Explore professionally presented combinations made entirely from clothes you own.", n ? `${many(n, "combination")} ready` : "Explore")}${card("gaps", "◎", "Wardrobe Gap Analysis", "Discover missing essentials and shop products that complement your wardrobe.", S.report ? "See your analysis" : "Analyse my wardrobe")}${card("check", "⚖", "Shop Before You Buy", "Check whether a product is worth purchasing before spending money.", S.products.length ? `${many(S.products.length, "product")} checked` : "Check a product")}</div>`;
+  style: () => {
+    const U = (id, w) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=${w}&q=80`;
+    const card = (go, look, icon, title, name, text, pill, art, foot) => `<article class="feature-card ${look}"><div class="card-content"><div class="card-icon" aria-hidden="true">${icon}</div><h2>${title}</h2><p>${text}</p><span class="card-pill">${pill}</span></div>${art}<div class="card-footer"><strong>${foot}</strong><span class="arrow" aria-hidden="true">→</span></div><button class="card-link" data-go="${go}" aria-label="Open ${name}"></button></article>`;
+    const quick = (icon, title, text) => `<div class="quick-item"><span class="quick-icon" aria-hidden="true">${icon}</span><div><strong>${title}</strong><small>${text}</small></div></div>`;
+    return `<div class="si"><section class="si-hero"><div class="hero-copy"><span class="eyebrow">STYLE INTELLIGENCE</span><h1>Smarter style<br>from <em>your wardrobe.</em></h1><p>Discover new looks, find what's missing and make better buying decisions.</p></div>
+<div class="hero-visual" aria-hidden="true"><div class="orange-shape"></div><div class="spark">✳</div><img class="hero-person" src="img/style-man.webp" alt=""><div class="floating-closet">${["1596755094514-f87e34085b2c", "1541099649105-f69ad21f3246", "1542291026-7eec264c27ff", "1572635196237-14b3f281503f"].map((x) => `<img src="${U(x, 300)}" alt="">`).join("")}</div><div class="hero-note">✦ Your wardrobe has more possibilities.</div></div></section>
+<section class="feature-grid" aria-label="Style Intelligence features">${card("combos", "", "❖", "Outfit<br>Combinations", "Outfit Combinations", "Explore fresh looks made from the clothes you already own.", "FROM YOUR WARDROBE", `<img class="card-art" src="img/style-tee.webp" alt="">`, "Discover your combinations")}${card("gaps", "dark", "◎", "Wardrobe<br>Gap Analysis", "Wardrobe Gap Analysis", "Find missing essentials that unlock more looks from your wardrobe.", "PERSONALISED FOR YOU", `<img class="card-art" src="img/style-bomber.webp" alt="">`, "See what your wardrobe needs")}${card("check", "", "⚖", "Shop Before<br>You Buy", "Shop Before You Buy", "Check if a product fits your style and wardrobe before you purchase.", "BUY WITH CONFIDENCE", `<img class="card-art framed" src="${U("1551028719-00167b16eac5", 600)}" alt="">`, "Check your next purchase")}</section>
+<section><div class="si-heading"><h2>Your wardrobe, working harder.</h2><p>Three ways modo. helps you get more from what you own.</p></div><div class="quick-row">${quick("✧", "More ways to wear", "Find combinations you haven't tried.")}${quick("＋", "Smarter additions", "Fill the gaps that matter.")}${quick("♡", "Better buying decisions", "See how new pieces fit your closet.")}</div></section></div>`;
   },
 
   combos: (S) => {

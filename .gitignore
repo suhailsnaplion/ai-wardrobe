@@ -16,6 +16,7 @@
 *.[aA][vV][iI][fF]
 # except the pictures that belong to the public homepage
 !/docs/img/*.avif
+!/docs/img/style-*.webp
 node_modules/
 /supabase/.temp/
 /supabase/.branches/

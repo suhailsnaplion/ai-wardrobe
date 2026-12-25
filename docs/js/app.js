@@ -1,10 +1,14 @@
-import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261225r";
-import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225r";
-import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225r";
+import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261225s";
+import { avoidPicker, callIt, doubles, eta, hasLook, iso, mine, modals, outfitStyles, pieces, plenty, views, waitingPhotos } from "./views.js?v=20261225s";
+import { unwanted } from "./engine.js?v=20261225s";
+import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225s";
 
 Object.assign(views, styleViews);
 const $ = (q) => document.querySelector(q);
-const fresh = () => ({ screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], cutouts: {}, products: [], report: null, style: freshStyle(), urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, dressing: [], uploading: null, weather: null, profile: null, account: null, uid: null });
+/** Seconds a photo takes to upload and to read, learned from this person's own photos. */
+const pace = () => { try { const p = JSON.parse(localStorage.getItem("modo-pace")); if (p?.up > 0 && p?.read > 0) return p; } catch { /* private browsing */ } return { up: 3, read: 9 }; };
+const learn = (kind, ms) => { S.pace[kind] = Math.min(90, S.pace[kind] * .6 + ms / 1000 * .4); try { localStorage.setItem("modo-pace", JSON.stringify(S.pace)); } catch { /* private browsing */ } };
+const fresh = () => ({ toUpload: 0, jobDone: 0, readAt: 0, pace: pace(), dropped: null, begun: false, sky: null, screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], cutouts: {}, products: [], report: null, style: freshStyle(), urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, dressing: [], uploading: null, weather: null, profile: null, account: null, uid: null });
 let shown = "", S = fresh(), lastFocus = null, linksAt = 0, working = false, recovering = false;
 const NO_NAV = ["setup", "welcome", "auth", "checkEmail", "newPassword", "onboarding", "closet", "celebration"];
 
@@ -47,6 +51,18 @@ function go(screen) {
   render();
   scrollTo({ top: 0, behavior: "instant" });
   style.arrived(screen);
+  if (screen === "home") void begin();
+}
+/** Plans the first three days by itself, once, as soon as the catalogue is ready. */
+async function begin() {
+  const now = () => S.screen === "home" && S.profile?.onboarded && !S.begun && !S.busy && !S.toUpload && plenty(S) && !waitingPhotos(S).length &&
+    !S.photos.some((p) => ["uploaded", "analysing"].includes(p.status)) && !S.outfits.some((o) => o.kind === "plan");
+  if (!now()) return;
+  const uid = S.uid;
+  await S.sky;                                                     // the plan suits the weather, so wait for the forecast
+  if (S.uid !== uid || !now()) return;
+  S.begun = true;
+  await suggest("plan", "", true);
 }
 function modal(html, wide) {
   if (!$("#modal-root").innerHTML) lastFocus = document.activeElement;
@@ -55,7 +71,7 @@ function modal(html, wide) {
 }
 /** Redraws an outfit's popup after it changes, if that popup is open. */
 function showing(id) {
-  if (!$(`#modal-root [data-showing="${id}"]`)) return;
+  if (!$(`#modal-root [data-showing="${id}"]`)) return style.showing();
   const top = $(".modal").scrollTop;
   modal(modals.outfit(S, find("outfits", id)), true);
   $(".modal").scrollTop = top;
@@ -99,7 +115,8 @@ async function enter(session) {
     S.screen = S.items.length ? "closet" : "onboarding";
   } else S.screen = "home";
   render();
-  loadWeather();
+  S.sky = loadWeather();
+  void begin();
   loadAccount();
   readPhotos();
   watchPhotos();
@@ -158,7 +175,9 @@ async function start() {
 // ---------- photos ----------
 async function upload(files) {
   let done = 0, repeats = 0;
+  S.toUpload += files.length;
   for (const f of files) {
+    const from = Date.now();
     S.uploading = `${++done} of ${files.length}…`;
     render();
     await attempt(async () => {
@@ -167,11 +186,14 @@ async function upload(files) {
       const { photo, url } = await savePhoto(S.uid, f, hash);
       S.photos.push(photo);
       S.urls[photo.id] = url;
+      learn("up", Date.now() - from);
       readPhotos();
     });
+    S.toUpload--;
   }
   S.uploading = null;
   render();
+  if (!working) S.jobDone = 0;
   if (repeats) toast(repeats === 1 ? "Same fit alert! That photo is already in your wardrobe." : `${repeats} photos were already in your wardrobe.`);
 }
 /** Sends waiting photos to be read, one at a time so each can be compared with the last. */
@@ -182,9 +204,11 @@ async function readPhotos() {
   try {
     for (let p; S.uid === uid && (p = S.photos.find((x) => x.status === "uploaded"));) {
       p.status = "analysing";
+      S.readAt = Date.now();
       refresh();
       try {
         await run("analyze-photo", { photo_id: p.id });
+        if (S.uid === uid) learn("read", Date.now() - S.readAt);
       } catch (e) {
         Object.assign(p, { status: "failed", error: explain(e) });
       }
@@ -195,7 +219,16 @@ async function readPhotos() {
         const items = ok(await sb.from("items").select("*").eq("photo_id", p.id));
         S.items = S.items.filter((i) => i.photo_id !== p.id).concat(items);
       });
+      S.jobDone++;
+      S.readAt = 0;
       refresh();
+    }
+    if (S.uid === uid && !S.toUpload) {
+      S.jobDone = 0;
+      // Ask whose clothes are whose while the photo is fresh in mind, unless they're in the middle of something.
+      const who = waitingPhotos(S)[0];
+      if (who && (["add", "closet"].includes(S.screen) || S.screen === "onboarding" && S.step === 3) && !$("#modal-root").innerHTML) modal(modals.who(S, who), true);
+      void begin();
     }
   } finally { working = false; }
 }
@@ -245,7 +278,7 @@ async function retry(list) {
 }
 
 // ---------- outfits ----------
-async function suggest(kind, request) {
+async function suggest(kind, request, quiet) {
   S.busy = kind;
   render();
   try {
@@ -262,7 +295,7 @@ async function suggest(kind, request) {
       if ($("#plans")) $("#plans").value = "";
       go("results");
     }
-  } catch (e) { toast(explain(e)); } finally {
+  } catch (e) { quiet ? console.error(e) : toast(explain(e)); } finally {
     if (S.busy) { S.busy = null; refresh(); }
   }
 }
@@ -297,14 +330,28 @@ async function dress(id, again) {
 function readProfile() {
   const age = $("#age").value ? Number($("#age").value) : null;
   const v = { name: $("#name").value.trim(), age, gender: $("#gender").value, height_cm: Number($("#height").value) || null, build: $("#build").value, city: $("#city").value.trim() };
-  if (!v.name) throw new Error("Please add your name.");
+  if (!v.name) { $("#name").focus(); throw new Error("Please add your name."); }
+  if (!v.gender) { $("#gender").focus(); throw new Error("Please choose your gender to continue."); }
   if (age !== null && !(Number.isInteger(age) && age >= 13 && age <= 100)) throw new Error("Age must be between 13 and 100.");
   return v;
 }
 async function saveProfile(values) {
   const city = S.profile.city;
   S.profile = ok(await sb.from("profiles").update(values).eq("id", S.uid).select().single());
-  if (S.profile.city !== city) loadWeather();
+  if (S.profile.city !== city) S.sky = loadWeather();
+  if (values.avoid) await tidyPlans();
+}
+/** Takes accessories someone no longer wants out of the days still ahead. Saved outfits and ones already pictured stay as they are. */
+async function tidyPlans() {
+  for (const o of S.outfits.filter((x) => x.for_date >= iso() && !x.saved && !hasLook(S, x))) {
+    const styles = outfitStyles(S, o), ids = o.item_ids.filter((id) => { const i = find("items", id); return !i || !unwanted(i, styles, S.profile.avoid); });
+    if (ids.length < o.item_ids.length) await change("outfits", o.id, { item_ids: ids });
+  }
+}
+/** Redraws only the accessory choices, so nothing else typed on the page is lost. */
+function redrawAvoid(focus) {
+  $("#avoid").outerHTML = avoidPicker(S.profile);
+  $(focus)?.focus({ preventScroll: true });
 }
 
 const actions = {
@@ -315,7 +362,7 @@ const actions = {
   back: () => { S.step--; go("onboarding"); },
   next: async () => {
     if (S.step === 1) await saveProfile(readProfile());
-    if (S.step === 2) await saveProfile({ colours: S.profile.colours, styles: S.profile.styles });
+    if (S.step === 2) await saveProfile({ colours: S.profile.colours, styles: S.profile.styles, avoid: S.profile.avoid });
     if (S.step === 3) return go("closet");
     S.step++;
     go("onboarding");
@@ -334,7 +381,7 @@ const actions = {
   },
   "retry-all": () => retry(S.photos.filter((p) => p.status === "failed")),
   "save-profile": async () => {
-    await saveProfile({ ...readProfile(), colours: S.profile.colours, styles: S.profile.styles });
+    await saveProfile({ ...readProfile(), colours: S.profile.colours, styles: S.profile.styles, avoid: S.profile.avoid });
     toast("Profile updated.");
   },
   upgrade: async () => {
@@ -358,6 +405,45 @@ const clicks = {
     b.classList.toggle("active");
     b.setAttribute("aria-pressed", S.profile[k].includes(v));
   },
+  avoid: (v) => {
+    const l = S.profile.avoid;
+    S.profile.avoid = l.some((a) => a.what === v) ? l.filter((a) => a.what !== v) : [...l, { what: v, styles: [] }];
+    redrawAvoid(`[data-avoid="${CSS.escape(v)}"]`);
+  },
+  avoidAdd: () => {
+    const v = $("#avoid-own").value.trim().replace(/\s+/g, " ");
+    if (v.length < 3) return toast("Type the name of the accessory first.");
+    if (S.profile.avoid.length >= 20) return toast("That's the most we can remember. Remove one first.");
+    if (!S.profile.avoid.some((a) => a.what.toLowerCase() === v.toLowerCase())) S.profile.avoid = [...S.profile.avoid, { what: v, styles: [] }];
+    redrawAvoid("#avoid-own");
+  },
+  avoidStyle: (v, b) => {
+    const { what } = b.dataset;
+    S.profile.avoid = S.profile.avoid.map((a) => a.what !== what ? a : { what, styles: !v ? [] : a.styles.includes(v) ? a.styles.filter((x) => x !== v) : [...a.styles, v] });
+    redrawAvoid(`[data-avoid-style="${v}"][data-what="${CSS.escape(what)}"]`);
+  },
+  drop: async (v, b) => {
+    const o = find("outfits", b.dataset.outfit), pictured = hasLook(S, o), before = o.item_ids;
+    // The outfit may still list an item that was since matched to this one.
+    await change("outfits", o.id, { item_ids: before.filter((id) => id !== v && find("items", id)?.duplicate_of !== v) });
+    S.dropped = { outfit: o.id, item: v, before };
+    render();
+    showing(o.id);
+    if (pictured) toast("Removed. Make a new model picture to see it without.");
+  },
+  putBack: async () => {
+    const { outfit, before } = S.dropped;
+    await change("outfits", outfit, { item_ids: before });
+    S.dropped = null;
+    render();
+    showing(outfit);
+  },
+  skip: async (inStyle) => {
+    const what = callIt(find("items", S.dropped.item)), old = S.profile.avoid.find((a) => a.what === what);
+    await saveProfile({ avoid: [...S.profile.avoid.filter((a) => a.what !== what), { what, styles: inStyle ? [...new Set([...(old?.styles ?? []), inStyle])] : [] }] });
+    render();
+    showing(S.dropped.outfit);
+  },
   plan: (v) => { $("#plans").value = `I have a ${v.toLowerCase()} ${v === "Office" ? "day" : v === "Travel" ? "day" : v === "Date" ? "night" : "to go to"} coming up. Suggest an outfit.`; $("#plans").focus(); },
   show: (v) => modal(modals.outfit(S, find("outfits", v)), true),
   item: (v) => modal(modals.item(S, find("items", v)), true),
@@ -376,6 +462,7 @@ const clicks = {
   me: async (v, b) => {
     const p = find("photos", b.dataset.photo), n = Number(v);
     const theirs = S.items.filter((i) => i.photo_id === p.id && i.waiting && i.person_number !== null && i.person_number !== n).map((i) => i.id);
+    theirs.push(...[...document.querySelectorAll("[name=loose]:not(:checked)")].map((x) => x.value));
     if (theirs.length) ok(await sb.from("items").delete().in("id", theirs));
     ok(await sb.from("items").update({ waiting: false }).eq("photo_id", p.id));
     S.items = S.items.filter((i) => !theirs.includes(i.id));
@@ -384,6 +471,7 @@ const clicks = {
     render();
     const next = waitingPhotos(S)[0];
     next ? modal(modals.who(S, next), true) : closeModal();
+    void begin();
   },
   double: (v) => modal(modals.double(S, find("items", v))),
   same: async (v) => {
@@ -545,4 +633,6 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden || !S.uid || Date.now() - linksAt < 45 * 60_000) return;
   attempt(async () => { S.urls = await allUrls(S.uid, S); linksAt = Date.now(); refresh(); });
 });
+// Keeps "time left" counting down without redrawing the page.
+setInterval(() => { for (const el of document.querySelectorAll(".eta")) { const t = eta(S); if (el.textContent !== t) el.textContent = t; } }, 1000);
 start();

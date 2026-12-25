@@ -353,7 +353,6 @@ html{scroll-padding-top:86px}
 .nav button{display:flex;align-items:center;gap:10px;min-width:0;padding:12px 19px;border-radius:30px;font-size:15px;font-weight:750;color:#3a302b;white-space:nowrap;transition:background .2s,color .2s,box-shadow .2s}
 .nav button:hover{background:#fff0e6;color:#d84a13}.nav button.active{background:#ffe3cf;color:#d9430f}
 .nav button.feature{background:linear-gradient(110deg,#ff6a1a,#f43f00);color:#fff}.nav button.feature:hover{box-shadow:0 8px 20px #f45a1840}.nav button.feature.active{box-shadow:0 0 0 4px #ffd3b8,0 8px 20px #f45a1833}
-.nav .small-only{display:none}
 }
 @media(max-width:760px){
 .nav svg{display:block;margin:0 auto 4px;width:22px;height:22px}.nav button{color:#5c4f48}.nav button.active{background:#ffe3cf;color:#c83e12;border-radius:15px}.nav button.feature{color:#d9430f}
@@ -398,3 +397,45 @@ html{scroll-padding-top:86px}
 .combo-detail>div>.outfit-media{height:340px;border-radius:18px}
 @media(min-width:761px){.modal .combo-detail:has(>div>.outfit-media){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .forecast-card.featured .outfit-media{background:#ffe3cf}
+
+/* Pictures inside outfit cards. Each sits in its own box and is laid over it, because Safari otherwise lets a tall
+   photo ignore the height of the card and run over the text below. */
+.cell{position:relative;display:block;min-width:0;min-height:0;overflow:hidden;border-radius:12px;background:#fff}
+.outfit-media .cell>svg.crop,.outfit-media .cell>.garment,.mini-outfit-image .cell>svg.crop{position:absolute;inset:0;width:100%;height:100%}
+.cell .garment img{position:absolute;inset:8px;width:calc(100% - 16px)!important;height:calc(100% - 16px)!important}
+.outfit-board .cell:first-child:nth-last-child(odd){grid-column:1/-1}
+.outfit-media,.mini-outfit-image{flex:none;overflow:hidden}.mini-outfit-image{grid-auto-rows:minmax(0,1fr);min-height:130px}
+.outfit-board,.outfit-side{min-height:0}
+.look-photo img{position:absolute;inset:0}
+@media(max-width:760px){.combo .outfit-media{height:360px;aspect-ratio:auto}}
+
+/* Popups: never taller than the visible screen, and the page behind stays put */
+body:has(.modal-backdrop){overflow:hidden}
+.modal{max-height:88dvh;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.look-large{width:auto;height:auto;max-height:min(56dvh,620px)}
+@media(max-width:760px){.modal-backdrop{padding:12px}.modal{padding:18px;max-height:92dvh}.combo-detail>div>.outfit-media{height:320px}.modal .combo-open .flat{max-height:340px;aspect-ratio:auto;height:340px}}
+
+/* Setting up: the next step stays at the top */
+.step-bar{position:sticky;top:74px;z-index:12;display:flex;align-items:center;gap:16px;margin:0 0 24px;padding:11px 13px;border:1px solid var(--line);border-radius:18px;background:#fffaf7f5;backdrop-filter:blur(12px);box-shadow:var(--shadow)}
+.step-bar .btn{flex:none;white-space:nowrap}.step-now{flex:1;min-width:0;text-align:center;font-size:12px;font-weight:800;color:#8d6755}.step-now .progress{margin:6px auto 0;max-width:320px}
+@media(max-width:760px){.step-bar{top:62px;gap:11px;padding:9px;margin-bottom:18px}.step-bar .btn{padding:12px 15px}}
+.screen:has(.step-bar){animation:none}
+
+/* Time left while photos upload and are read */
+.reading{width:100%;margin:18px 0 0;padding:14px 16px;border:1px solid #f6d3bb;border-radius:16px;background:#fff7f1}.reading .progress{margin:10px 0 8px}.reading .row{font-size:14px;flex-wrap:wrap;gap:4px 14px}.reading p{margin:0;font-size:12.500px}.eta{color:#b94a20;font-variant-numeric:tabular-nums}
+
+/* Upload samples: a photo of you, or one item */
+.up-sample{display:block}.up-sample h3{margin:0 0 13px;font-size:17px}.up-kinds{display:grid;grid-template-columns:1fr 1fr;gap:13px}.up-kinds figure{position:relative;margin:0;padding:12px;border-radius:19px;background:#ffffff9c}.up-kinds img{display:block;width:100%;height:230px;object-fit:contain}.up-kinds figcaption{margin-top:9px;font-size:12.500px;line-height:1.45;color:#7a5b4c}.up-kinds figcaption strong{display:block;color:var(--ink);font-size:14px}
+.up-found{margin-top:14px}.up-found p{margin:0 0 8px;font-size:12.500px;color:#7a5b4c}.up-found ul{grid-template-columns:repeat(6,minmax(0,1fr))}.up-found li{font-size:11px}.up-found svg{height:44px}
+@media(max-width:520px){.up-kinds{gap:9px}.up-kinds figure{padding:9px}.up-kinds img{height:170px}.up-found ul{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Whose clothes are whose */
+.who-person{margin-top:14px;padding:13px 14px;border:1px solid var(--line);border-radius:17px;background:#fff}.who-person small{display:block}.who-person .btn{flex:none}
+.who-clothes{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:9px;margin-top:11px}.who-clothes svg.crop{height:86px;border-radius:11px}.who-clothes small{margin-top:4px;font-size:11px;line-height:1.3;color:#5d5550}
+
+/* Accessories: taking one out, and ones to always skip */
+.part>div{flex:1;min-width:0}.drop-piece{flex:none;padding:8px 12px;font-size:12px}
+.dropped{margin:0 0 13px;padding:13px 15px;border-radius:15px;background:#fff0e6;border:1px solid #f9d2b8}.dropped p{margin:4px 0 0;font-size:13px}.dropped .chips{margin:10px 0 6px}
+.pieces-link{display:block;width:100%;margin-top:8px;text-align:center}
+.avoid{margin:22px 0 18px}.avoid h3 small{font-weight:500;color:var(--muted)}.avoid>.muted{margin:0;font-size:13px}.avoid-own{display:flex;gap:9px;max-width:420px}.avoid-own input{margin:0;min-width:0}
+.avoid-row{margin-top:13px;padding:13px 15px;border:1px solid var(--line);border-radius:15px;background:#fff8f3}.avoid-row strong{font-size:13.500px}.avoid-row .chips{margin:9px 0 0}.avoid-row .chip{padding:7px 12px;font-size:12px}

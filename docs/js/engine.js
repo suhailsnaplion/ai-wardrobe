@@ -356,9 +356,31 @@ export function looks(combos, prefer = new Set()) {
   return out.sort((a, b) => b.score - a.score || (a.key < b.key ? -1 : 1));
 }
 
+/** Kinds of accessory someone can ask us to leave out, and the words that give each away. */
+const KINDS = {
+  "Bangles and bracelets": "bangle|bangles|bracelet|bracelets|kada|kadas|kara", Rings: "ring|rings", Necklaces: "necklace|necklaces|chain|chains|pendant|pendants|choker|mangalsutra",
+  Earrings: "earring|earrings|jhumka|jhumkas|ear studs|hoops", Watches: "watch|watches|wristwatch|smartwatch", Belts: "belt|belts", "Scarves and stoles": "scarf|scarves|stole|stoles|dupatta|muffler|shawl",
+  "Caps and hats": "cap|caps|hat|hats|beanie|turban|pagri|safa", Sunglasses: "sunglasses|glasses|eyeglasses|spectacles|goggles", Bags: "bag|bags|handbag|backpack|tote|clutch|purse|sling", Ties: "tie|ties|bow tie|necktie",
+};
+export const ACCESSORIES = Object.keys(KINDS);
+export const STYLES = [...OCCASIONS, "Ethnic"];
+/** Which of those kinds a piece is, or "". Its type is trusted before its title. */
+export const accessoryKind = (i) => read(i).slot !== "extra" ? "" : [i.type, i.title].map((t) => ACCESSORIES.find((k) => has(t ?? "", KINDS[k]))).find(Boolean) ?? "";
+/** The styles an outfit counts as, from its labels and its clothes. */
+export function stylesOf(items, said = []) {
+  const text = said.join(" "), means = { Casual: "casual|everyday|weekend", Office: "office|work|meeting|business", Date: "date", Party: "party|evening|cocktail", Festive: "festive|festival|wedding|diwali|eid|puja", Travel: "travel|trip" };
+  return [...OCCASIONS.filter((o) => has(text, means[o])), ...(items.some((i) => { const x = read(i); return x.ethnic && x.slot !== "extra"; }) ? ["Ethnic"] : [])];
+}
+/** Whether someone has asked for this accessory to be left out of outfits in these styles. */
+export function unwanted(i, styles, avoid) {
+  if (!avoid?.length || read(i).slot !== "extra") return false;
+  const kind = accessoryKind(i), text = `${i.type} ${i.title} ${(i.tags ?? []).join(" ")}`.toLowerCase();
+  return avoid.some((a) => (KINDS[a.what] ? a.what === kind : text.includes(a.what.toLowerCase().replace(/s$/, ""))) && (!a.styles?.length || a.styles.some((s) => styles.includes(s))));
+}
 /** Adds up to two finishing touches the person already owns. They never change which combination it is. */
-export function finish(combo, items) {
-  const extras = readAll(items).filter((x) => x.slot === "extra" && !combo.parts.some((q) => q.occasion.length && x.occasion.length && !q.occasion.some((o) => x.occasion.includes(o)))), leather = combo.parts.find((x) => x.slot === "shoes")?.main.name, picks = [];
+export function finish(combo, items, avoid = []) {
+  const styles = avoid.length ? stylesOf(combo.parts.map((x) => x.item), combo.occasions) : [];
+  const extras = readAll(items).filter((x) => x.slot === "extra" && !unwanted(x.item, styles, avoid) && !combo.parts.some((q) => q.occasion.length && x.occasion.length && !q.occasion.some((o) => x.occasion.includes(o)))), leather = combo.parts.find((x) => x.slot === "shoes")?.main.name, picks = [];
   const ethnic = combo.parts.some((x) => x.ethnic), topless = combo.parts.some((x) => x.slot === "whole");
   const rate = (x) => {
     if (x.kind === "belt") return topless || ethnic || combo.formal < 2.4 ? 0 : 2 + (x.main.name === leather ? 1.5 : 0);

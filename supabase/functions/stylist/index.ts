@@ -13,9 +13,11 @@ const wardrobe = async ({ admin, userId }: Ctx) => (ok(await admin.from("items")
   .eq("user_id", userId).eq("waiting", false).is("duplicate_of", null).order("created_at").limit(400)) ?? []) as Row[];
 const lines = (items: Row[]) => items.map(({ id: _, ...i }, n) => JSON.stringify({ number: n + 1, ...i })).join("\n");
 const person = async ({ admin, userId }: Ctx) => {
-  const p = ok(await admin.from("profiles").select("gender, city, colours, styles, budget").eq("id", userId).single());
+  const p = ok(await admin.from("profiles").select("gender, city, colours, styles, budget, avoid").eq("id", userId).single());
   return `The person: ${cut(p?.gender, 40) || "gender not given"}, lives in ${cut(p?.city, 80) || "a place not given"}. Prefers colours: ${p?.colours.join(", ") || "any"}. ` +
-    `Styles: ${p?.styles.join(", ") || "any"}. Budget per item: ${p?.budget ? `up to ₹${p.budget}` : "any"}.`;
+    `Styles: ${p?.styles.join(", ") || "any"}. Budget per item: ${p?.budget ? `up to ₹${p.budget}` : "any"}. ` +
+    // deno-lint-ignore no-explicit-any
+    `Accessories they never want: ${(p?.avoid ?? []).filter((a: any) => !a.styles?.length).map((a: any) => cut(a.what, 30)).join(", ") || "none"}.`;
 };
 
 /** Names and judges outfits the engine has already built. Saved, so each combination is only ever paid for once. */
@@ -78,7 +80,7 @@ async function gaps(ctx: Ctx) {
   an occasion they can't dress for well. Never suggest something only because a category is empty, and never something
   close to what they own.
 - Cover different categories where that is honest. Respect their style, colours, climate and gender when given. Include
-  ethnic wear only if they own some or list it as a style.
+  ethnic wear only if they own some or list it as a style. Never suggest an accessory they never want.
 - name: at most 5 words, including the colour. type: the garment type alone, such as "Chinos". colour: one plain colour name.
   pattern: "Plain" unless it matters.
 - style: a few words on cut and feel. reason: 1 or 2 sentences naming the kinds of clothes they own that it helps. No counts.

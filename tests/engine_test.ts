@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { clash, readAll, colourMatch, coloursIn, combine, describe, finish, lookOf, looks, nameOf, priority, read, similar, spread, verdict, worth, stock } from "../docs/js/engine.js";
+import { accessoryKind, stylesOf, unwanted, clash, readAll, colourMatch, coloursIn, combine, describe, finish, lookOf, looks, nameOf, priority, read, similar, spread, verdict, worth, stock } from "../docs/js/engine.js";
 
 let n = 0;
 const it = (category: string, type: string, colour: string, over = {}) => ({ id: `i${++n}`, category, type, title: `${colour} ${type}`, colour, pattern: "Plain", fabric: "", season: [], occasion: [], tags: [], ...over });
@@ -106,4 +106,18 @@ Deno.test("clothes from different dress codes are never combined", () => {
   assert(check(polo, suitTrousers, tuxedo, loafers) && check(pyjama, plainTee, kicks) && check(dress, suitTrousers, tuxedo, bomber, formal));
   assertEquals(check(dress, suitTrousers, tuxedo, vest, formal), null);
   assert(clash(readAll([it(T, "Polo shirt", "black", { occasion: ["Casual"] }), it(B, "Trousers", "white", { occasion: ["Office", "Festive"] })])));
+});
+
+Deno.test("accessories someone doesn't want are left out, everywhere or only in some styles", () => {
+  const A = "Accessories", bangles = it(A, "Bangles", "gold", { title: "Gold-tone bangles" }), watch = it(A, "Wristwatch", "silver"), brooch = it(A, "Brooch", "gold", { title: "Leaf brooch" });
+  assertEquals([bangles, watch, brooch].map(accessoryKind), ["Bangles and bracelets", "Watches", ""]);
+  assertEquals(accessoryKind(it(A, "Scarf", "red", { title: "Tie-dye scarf" })), "Scarves and stoles");
+  const never = [{ what: "Bangles and bracelets", styles: [] }], festive = [{ what: "Bangles and bracelets", styles: ["Festive"] }];
+  assert(unwanted(bangles, [], never) && !unwanted(watch, [], never) && !unwanted(it(T, "T-shirt", "gold", { title: "Bangles tee" }), [], never));
+  assert(unwanted(bangles, ["Festive", "Party"], festive) && !unwanted(bangles, ["Casual"], festive));
+  assert(unwanted(brooch, [], [{ what: "brooches".slice(0, 6), styles: [] }]));
+  assertEquals(stylesOf([it(E, "Kurta", "white")], ["Diwali party"]), ["Party", "Festive", "Ethnic"]);
+  const clothes = [it(T, "Shirt", "white"), it(B, "Chinos", "navy"), it(S, "Loafers", "brown"), watch, bangles], [c] = combine(clothes, { min: 0 }) as any[];
+  assert(finish(c, clothes).includes(bangles.id) && finish(c, clothes).includes(watch.id));
+  assertEquals(finish(c, clothes, [...never, { what: "Watches", styles: [] }]), []);
 });

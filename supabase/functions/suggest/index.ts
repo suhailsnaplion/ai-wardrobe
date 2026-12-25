@@ -1,7 +1,7 @@
 // Asks OpenAI for outfits from the user's own catalogue, then checks each one is real and wearable.
 import { askOpenAI, claim, list, maybe, obj, ok, Problem, serve, str } from "../_shared/common.ts";
 // The same dressing rules the website uses, so both always agree.
-import { clash, combine, describe, looks, nameOf, readAll, spread } from "../../../docs/js/engine.js";
+import { clash, combine, describe, looks, nameOf, readAll, spread, stylesOf, unwanted } from "../../../docs/js/engine.js";
 
 const numbers = list({ type: "integer" });
 const schema = obj({
@@ -26,6 +26,8 @@ const INSTRUCTIONS = `You are a practical, warm personal stylist. Build outfits 
   wardrobe, favour fresh pairings, and avoid items and pairings worn recently.
 - Suit the weather, season, place and occasion. Lean towards the owner's preferred colours and styles, and learn from
   outfits they disliked.
+- Never use an accessory the owner has asked to skip, everywhere or in the styles they name, and never suggest one as the
+  missing piece.
 - Details listed as unsure may be wrong. Don't rest the reason on them.
 - title: 2 to 4 words. reason: 1 or 2 plain sentences on why it works, using only facts you were given. No item numbers.
 - missing_piece: one item they don't own that would open up the most new outfits, with the items it goes with. Null if
@@ -73,7 +75,7 @@ serve(async ({ admin, userId, body }) => {
 
   const since = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10);
   const [profile, wears, disliked, recent] = await Promise.all([
-    admin.from("profiles").select("city, colours, styles").eq("id", userId).single().then(ok),
+    admin.from("profiles").select("city, colours, styles, gender, avoid").eq("id", userId).single().then(ok),
     admin.from("wears").select("item_ids, worn_on").eq("user_id", userId).gte("worn_on", since).limit(30).then(ok),
     admin.from("outfits").select("title, item_ids, feedback_note").eq("user_id", userId).eq("feedback", "down")
       .order("created_at", { ascending: false }).limit(10).then(ok),
@@ -85,6 +87,13 @@ serve(async ({ admin, userId, body }) => {
   const number = new Map(items.map((i, n) => [i.id, n + 1]));
   const nums = (ids: string[]) => ids.map((i) => number.get(i)).filter(Boolean);
   const want = kind === "plan" ? 6 : 5;
+  type Skip = { what: string; styles: string[] };
+  const avoid = (profile?.avoid ?? []) as Skip[];
+  /** The accessories in an outfit that its owner has asked to leave out. */
+  const skipped = (o: Outfit) => {
+    const worn = o.item_numbers.map((n) => items[n - 1]).filter(Boolean), styles = stylesOf(worn, [o.occasion, kind === "occasion" ? request : ""]);
+    return o.item_numbers.filter((n) => items[n - 1] && unwanted(items[n - 1], styles, avoid));
+  };
   const task = kind === "plan"
     ? `Suggest 6 outfits: one for each day below (day 1, 2 and 3), then 3 more everyday ideas with day null.\n` +
       days.map((d, n) => `Day ${n + 1}: ${new Date(d.date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}. Weather: ${d.weather}.`).join("\n")
@@ -93,6 +102,8 @@ serve(async ({ admin, userId, body }) => {
     task,
     `Today: ${new Date().toISOString().slice(0, 10)}. Place: ${profile?.city || "not given"}.`,
     `Prefers colours: ${profile?.colours.join(", ") || "any"}. Styles: ${profile?.styles.join(", ") || "any"}.`,
+    `Gender: ${cut(profile?.gender, 40) || "not given"}.`,
+    `Accessories to skip: ${avoid.map((a) => `${cut(a.what, 30)} (${a.styles?.length ? `in ${a.styles.join(", ")} outfits` : "always"})`).join("; ") || "none"}.`,
     `Worn in the last two weeks: ${JSON.stringify(wears?.map((w) => ({ on: w.worn_on, items: nums(w.item_ids) })))}`,
     `Suggested recently, so avoid repeating: ${JSON.stringify(recent?.map((o) => nums(o.item_ids)))}`,
     `Disliked: ${JSON.stringify(disliked?.map((o) => ({ items: nums(o.item_ids), why: o.feedback_note })))}`,
@@ -117,6 +128,9 @@ serve(async ({ admin, userId, body }) => {
     note = answer.note;
     rejected = [];
     for (const o of answer.outfits) {
+      const no = skipped(o);
+      if (no.length && !round) { rejected.push(`"${cut(o.title, 40)}" uses items ${no.join(", ")}, which the owner asked to skip`); continue; }
+      o.item_numbers = o.item_numbers.filter((n) => !no.includes(n));
       const why = problemWith(o.item_numbers, items, used, known);
       if (why) rejected.push(`"${cut(o.title, 40)}" ${why}`);
       else if (good.length < want) {

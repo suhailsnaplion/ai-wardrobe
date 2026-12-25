@@ -147,6 +147,24 @@ test("the planner refuses clothes nobody wears together, and still fills every d
   assert(s.ai.requests.at(-1).input[0].content[0].text.includes("Rejected"));
 });
 
+test("accessories to skip are saved privately and kept out of new outfits", async () => {
+  const u = await user(), other = await user();
+  s.ai.answer = () => ({ people: [], items: look() });
+  await u.call("analyze-photo", { photo_id: await u.photo() });
+  const [base] = await u.items();
+  const bangles = (await u.sb.from("items").insert({ photo_id: base.photo_id, box: base.box, category: "Accessories", title: "Gold bangles", type: "Bangles", colour: "Gold" }).select().single()).data!.id;
+  const saved = await u.sb.from("profiles").update({ avoid: [{ what: "Bangles and bracelets", styles: [] }] }).eq("id", u.id).select().single();
+  assertEquals(saved.data!.avoid, [{ what: "Bangles and bracelets", styles: [] }]);
+  assertEquals((await other.sb.from("profiles").select("avoid").single()).data!.avoid, []);
+  assert((await u.sb.from("profiles").update({ avoid: { not: "a list" } }).eq("id", u.id)).error);
+  const before = s.ai.requests.length;
+  s.ai.answer = () => outfits([1, 2, 3, 4]);
+  const r = await u.call("suggest", { kind: "occasion", request: "Dinner", days });
+  assertEquals(s.ai.requests.length - before, 2);            // asked once more, then taken out anyway
+  assert(s.ai.requests.at(-1).input[0].content[0].text.includes("Accessories to skip: Bangles and bracelets (always)"));
+  assert(r.outfits.length === 1 && r.outfits[0].item_ids.length === 3 && !r.outfits[0].item_ids.includes(bangles));
+});
+
 test("an outfit is pictured once, only for its owner, and again after a swap", async () => {
   const u = await user(), other = await user();
   s.ai.answer = () => ({ people: [], items: look() });

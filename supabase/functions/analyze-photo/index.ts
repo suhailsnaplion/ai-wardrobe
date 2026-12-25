@@ -30,6 +30,9 @@ pair of shoes and accessory that is worn or is clearly the subject of the photo.
 - A pair of shoes is one item. Skip background objects and anything too small or blurred to identify.
 - people: everyone visible, numbered from 1 left to right, described only by clothing and position. Never identify
   anyone. person_number says who wears the item, or null if nobody does.
+- With more than one person, such as a couple, go through them one at a time and list each person's complete outfit
+  separately, even when two people wear the same thing. Never merge clothes from two people into one item. Each box covers
+  only that person's garment, and everything someone is wearing has their person_number.
 - "Ethnic Wear" covers kurtas, sherwanis, saris, Nehru jackets and similar. Dresses go in "Other".
 - title: at most 6 words. description: 1 or 2 sentences on what can be seen, useful for choosing outfits.
 - tags: 4 to 8 short lowercase words someone might search for, such as style, fit, sleeve length or neckline.

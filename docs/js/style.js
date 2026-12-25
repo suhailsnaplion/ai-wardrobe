@@ -1,8 +1,8 @@
 // Style Intelligence: Outfit Combinations, Wardrobe Gap Analysis and Shop Before You Buy.
-import { ok, picture, run, saveGarment, sb, shopLink, shrink } from "./api.js?v=20261225r";
-import { coloursIn, combine, describe, finish, fits as meantFor, keyOf, lookOf, looks, nameOf, OCCASIONS, priority, read, similar, spread, verdict, worth } from "./engine.js?v=20261225r";
-import { able, atOnce, lift, rest } from "./garments.js?v=20261225r";
-import { board, busy, CATS, cleaned, crop, esc, garment, gone, hasLook, mine, minimum, outfitMedia, plenty, tryOn } from "./views.js?v=20261225r";
+import { ok, picture, run, saveGarment, sb, shopLink, shrink } from "./api.js?v=20261225s";
+import { coloursIn, combine, describe, finish, fits as meantFor, keyOf, lookOf, looks, nameOf, OCCASIONS, priority, read, similar, spread, stylesOf, unwanted, verdict, worth } from "./engine.js?v=20261225s";
+import { able, atOnce, lift, rest } from "./garments.js?v=20261225s";
+import { board, busy, CATS, cleaned, crop, dropped, esc, garment, gone, hasLook, mine, minimum, outfitMedia, parts, plenty, tryOn } from "./views.js?v=20261225s";
 
 const rupee = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
 const many = (n, one, more = one + "s") => `${n.toLocaleString("en-IN")} ${n === 1 ? one : more}`;
@@ -28,7 +28,14 @@ const rowsOf = (S) => { const m = new Map(); for (const o of S.outfits) if (o.ki
 const byId = (S, ids) => ids.map((id) => S.items.find((i) => i.id === id)).filter(Boolean);
 /** Too small in its photo to be anything but a blur, such as a ring in a full-length picture. */
 const speck = (S, i) => { const p = S.photos.find((x) => x.id === i.photo_id); return Boolean(p) && Math.sqrt(i.box.w * p.width * i.box.h * p.height) < 60; };
-const full = (S, c) => [...c.ids, ...remember(S, "worth", "x" + c.key, () => finish(c, everything(S).items.filter((i) => read(i).slot !== "extra" || !speck(S, i))))];
+/** Everything in a combination, finishing touches included, minus any accessory the person doesn't want. */
+function full(S, c) {
+  const r = c.row, avoid = S.profile.avoid;
+  if (r && (r.saved || hasLook(S, r))) return r.item_ids;
+  // A kept outfit remembers which accessories were taken out of it.
+  if (r) return r.item_ids.filter((id) => { const i = S.items.find((x) => x.id === id); return i && (read(i).slot !== "extra" || !speck(S, i) && !unwanted(i, stylesOf(c.parts.map((x) => x.item), suited(c, r)), avoid)); });
+  return [...c.ids, ...remember(S, "worth", "x" + c.key + JSON.stringify(avoid), () => finish(c, everything(S).items.filter((i) => read(i).slot !== "extra" || !speck(S, i)), avoid))];
+}
 
 /** Which combinations to show. The order is kept while someone browses, so cards never jump about. */
 function page(S) {
@@ -65,14 +72,21 @@ const suited = (c, r) => { const said = (r?.occasions ?? []).filter((o) => meant
 const facts = (c) => ({ title: c.name ?? c.row?.title ?? nameOf(c), style: c.row?.reason ?? describe(c), score: c.row?.score ?? c.score, occasions: suited(c, c.row) });
 const badge = (n) => `<span class="score ${n >= 85 ? "top" : ""}" title="How well these pieces go together, out of 100"><b>${n}</b>% match</span>`;
 
-const model = (S, c) => c.row ? tryOn(S, c.row) : `<button class="btn try-on" data-combo-do="look" data-key="${esc(c.key)}">✦ See it on a model</button>`;
+const model = (S, c) => c.row && (S.dressing.includes(c.row.id) || c.row.item_ids.join() === full(S, c).join()) ? tryOn(S, c.row) : `<button class="btn try-on" data-combo-do="look" data-key="${esc(c.key)}">✦ See it on a model</button>`;
 const comboCard = (S, c) => {
   const f = facts(c), r = c.row;
   return `<article class="outfit-card combo">${r && hasLook(S, r) && !S.dressing.includes(r.id) ? `<div class="combo-open">${outfitMedia(S, r)}${badge(f.score)}</div>` : `<button class="combo-open" data-combo="${esc(c.key)}" aria-label="See the pieces in ${esc(f.title)}">${board(S, byId(S, full(S, c)))}${badge(f.score)}</button>`}<div class="outfit-content"><div class="tags">${f.occasions.map((o) => `<span>${esc(o)}</span>`).join("")}</div><h3>${esc(f.title)}</h3><p class="muted">${esc(f.style)}</p><p class="outfit-names">${esc(byId(S, full(S, c)).map((i) => i.title).join(" · "))}</p><div class="outfit-buttons">${model(S, c)}<div class="feedback"><button data-combo-do="up" data-key="${esc(c.key)}" aria-pressed="${r?.feedback === "up"}">${r?.feedback === "up" ? "♥ Liked" : "♡ Like"}</button><button data-combo-do="down" data-key="${esc(c.key)}">Not for me</button></div><div class="outfit-actions"><button class="btn primary" data-combo-do="save" data-key="${esc(c.key)}" aria-pressed="${Boolean(r?.saved)}">${r?.saved ? "✓ Saved" : "Save outfit"}</button><button class="btn light" data-combo="${esc(c.key)}">See the pieces</button></div></div></div></article>`;
 };
+/** The first outfits on Home, straight from someone's own clothes. They're ready at once, before any plan is made. */
+const preview = (S) => {
+  const rows = rowsOf(S), all = everything(S).all.filter((c) => { const r = rows.get(c.key); return r?.feedback !== "down" && !(r && r.score < 50); });
+  if (!all.length) return "";
+  return `<div class="section-heading"><div><h2>${S.outfits.some((o) => o.kind === "plan") ? "Ready to wear" : "Your first outfits are ready"}</h2><p class="muted">Made from the clothes you just added.</p></div><button class="text-action" data-go="combos">See all ${all.length.toLocaleString("en-IN")} →</button></div><div class="three-col">${spread(all, 3).map((c) => comboCard(S, { ...c, row: rows.get(c.key) })).join("")}</div>`;
+};
 const preparing = (S) => !S.style.preparing && !able() && mine(S).some((i) => !S.cutouts[i.id]) ? `<div class="prep"><div><strong>Want your clothes picture-perfect?</strong><p class="muted">Open this page once on a computer and we'll lift each piece off its background. The results will then show here too. This device doesn't have enough free memory for it.</p></div></div>` : S.style.preparing ? `<div class="prep" role="status">${busy("")}<div><strong>Getting your clothes picture-perfect: ${S.style.preparing.done} of ${S.style.preparing.all}</strong><p class="muted">We're lifting each piece off its background, on your device. It happens once, and you can keep browsing.</p></div></div>` : "";
 
 export const styleViews = {
+  preview,
   style: () => {
     const U = (id, w) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=${w}&q=80`;
     const card = (go, look, icon, title, name, text, pill, art, foot) => `<article class="feature-card ${look}"><div class="card-content"><div class="card-icon" aria-hidden="true">${icon}</div><h2>${title}</h2><p>${text}</p><span class="card-pill">${pill}</span></div>${art}<div class="card-footer"><strong>${foot}</strong><span class="arrow" aria-hidden="true">→</span></div><button class="card-link" data-go="${go}" aria-label="Open ${name}"></button></article>`;
@@ -180,7 +194,7 @@ function plainly(S, p, v) {
 export const styleModals = {
   combo: (S, c) => {
     const f = facts(c), items = byId(S, full(S, c)), k = esc(c.key), r = c.row;
-    return `<div class="detail combo-detail"><div class="combo-open">${board(S, items)}${badge(f.score)}</div><div><div class="tags">${f.occasions.map((o) => `<span>${esc(o)}</span>`).join("")}</div><h2 style="margin:10px 0 6px">${esc(f.title)}</h2><p>${esc(f.style)}</p><h3>The pieces</h3><div class="parts">${items.map((i) => `<div class="part"><button data-item="${i.id}" aria-label="Open ${esc(i.title)}">${crop(S, i)}</button><div><strong>${esc(i.title)}</strong><small>${esc([i.colour, i.type].filter(Boolean).join(" · "))}</small>${S.cutouts[i.id] ? `<button class="small-link" data-original="${i.id}" data-key="${k}">${S.cutouts[i.id].use_original ? "Use the cut-out" : "Cut-out looks wrong? Use the photo"}</button>` : ""}</div></div>`).join("")}</div></div></div>
+    return `<div class="detail combo-detail" data-combo-showing="${k}"><div class="combo-open">${board(S, items)}${badge(f.score)}</div><div><div class="tags">${f.occasions.map((o) => `<span>${esc(o)}</span>`).join("")}</div><h2 style="margin:10px 0 6px">${esc(f.title)}</h2><p>${esc(f.style)}</p><h3>The pieces</h3>${dropped(S, r)}${parts(S, items, (i) => `data-combo-drop="${i.id}" data-key="${k}"`, (i) => S.cutouts[i.id] ? `<button class="small-link" data-original="${i.id}" data-key="${k}">${S.cutouts[i.id].use_original ? "Use the cut-out" : "Cut-out looks wrong? Use the photo"}</button>` : "")}</div></div>
 <div class="outfit-buttons" style="margin-top:16px">${model(S, c)}<div class="outfit-actions" style="margin-top:10px"><button class="btn primary" data-combo-do="save" data-key="${k}">${r?.saved ? "✓ Saved" : "Save outfit"}</button><button class="btn light" data-combo-do="wear" data-key="${k}">Wear this</button><button class="btn light" data-close>Close</button></div></div>`;
   },
   fix: (p) => {
@@ -197,7 +211,10 @@ export function styleActions({ state, refresh, render, go, toast, modal, closeMo
   /** An engine combination only gets a saved row when someone does something with it. */
   async function keep(key) {
     const S = state(), c = combo(key);
-    if (c.row) return c.row;
+    if (c.row) {
+      const want = full(S, c);
+      return want.join() === c.row.item_ids.join() ? c.row : await change("outfits", c.row.id, { item_ids: want });
+    }
     const f = facts(c), row = ok(await sb.from("outfits").insert({ batch: crypto.randomUUID(), kind: "combo", title: f.title, reason: f.style, occasion: f.occasions[0], occasions: f.occasions, item_ids: full(S, c), score: f.score }).select().single());
     S.outfits.push(row);
     return row;
@@ -332,6 +349,7 @@ export function styleActions({ state, refresh, render, go, toast, modal, closeMo
       render();
       if (open && what === "save") modal(styleModals.combo(S, combo(b.dataset.key)), true);
     },
+    comboDrop: async (v, b) => { const row = await keep(b.dataset.key); b.dataset.outfit = row.id; await clicks.drop(v, b); },
     original: async (v, b) => {
       const S = state(), c = S.cutouts[v];
       S.cutouts[v] = ok(await sb.from("cutouts").update({ use_original: !c.use_original }).eq("item_id", v).select().single());
@@ -417,6 +435,8 @@ export function styleActions({ state, refresh, render, go, toast, modal, closeMo
   };
   return {
     forms,
+    /** Redraws the combination popup after it changes, if one is open. */
+    showing: () => { const el = $("#modal-root [data-combo-showing]"); if (el) modal(styleModals.combo(state(), combo(el.dataset.comboShowing)), true); },
     changed: async (e) => {
       const S = state();
       if (e.target.id === "season-filter") { Object.assign(S.style, { season: e.target.value, count: PAGE }); render(); void notes(); }

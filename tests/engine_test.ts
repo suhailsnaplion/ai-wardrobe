@@ -78,11 +78,11 @@ Deno.test("an outfit is never repeated, however often its clothes were photograp
 
 Deno.test("outfits wait for enough different clothes, and repeats count once", () => {
   const tee = it(T, "T-shirt", "white"), same = [1, 2, 3].map(() => it(T, "Crew-neck T-shirt", "white")), copy = { ...it(T, "Shirt", "red"), duplicate_of: tee.id };
-  const lows = ["black", "blue", "beige", "grey"].map((c) => it(B, "Trousers", c)), feet = ["white", "black", "brown", "red"].map((c) => it(S, "Sneakers", c)), coats = ["black", "navy", "olive", "tan"].map((c) => it(J, "Bomber jacket", c));
-  const few = stock([tee, ...same, copy, ...lows, ...feet, ...coats]), top = few.rows.find((r: any) => r.slot === "top");
+  const lows = ["black", "blue", "beige", "grey"].map((c) => it(B, "Trousers", c)), feet = ["white", "black", "brown", "red"].map((c) => it(S, "Sneakers", c));
+  const few = stock([tee, ...same, copy, ...lows, ...feet]), top = few.rows.find((r: any) => r.slot === "top");
   assertEquals([few.ready, top.have, top.repeats.map((r: any) => r.times)], [false, 1, [5]]);
-  assertEquals(few.rows.filter((r: any) => r.slot !== "top").map((r: any) => r.have), [4, 4, 4]);
+  assertEquals(few.rows.filter((r: any) => r.slot !== "top").map((r: any) => r.have), [4, 4]);
   const more = ["navy", "pink", "olive"].map((c) => it(T, "Shirt", c));
-  assert(stock([tee, ...more, ...lows, ...feet, ...coats]).ready);
-  assert(!stock([tee, ...more, ...lows, ...feet, ...coats.slice(1), { ...coats[0], waiting: true }]).ready);
+  assert(stock([tee, ...more, ...lows, ...feet]).ready);                       // no jackets needed
+  assert(!stock([tee, ...more, ...lows, ...feet.slice(1), { ...feet[0], waiting: true }]).ready);
 });

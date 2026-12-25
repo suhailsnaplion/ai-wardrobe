@@ -105,4 +105,4 @@ Only pictures that work are counted. `DAILY_TOTAL_LOOK_LIMIT` still caps everyon
 
 ## How many clothes outfits need
 
-`LEAST` in `docs/js/engine.js` sets how many different tops, bottoms, jackets and shoes someone needs before outfits are made (4 of each). Pieces that look the same count once. A dress counts as both a top and a bottom.
+`LEAST` in `docs/js/engine.js` sets how many different tops, bottoms and shoes someone needs before outfits are made (4 of each). Jackets are optional; add `layer: 4` to require them. Pieces that look the same count once. A dress counts as both a top and a bottom.

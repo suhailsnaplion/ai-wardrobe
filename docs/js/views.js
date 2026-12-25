@@ -1,7 +1,7 @@
 // The screens. Each returns HTML; every piece of user or AI text goes through esc().
-import { shopLink } from "./api.js?v=20261225l";
-import { LEAST, read, stock as counted } from "./engine.js?v=20261225l";
-import { arrange } from "./garments.js?v=20261225l";
+import { shopLink } from "./api.js?v=20261225m";
+import { LEAST, read, stock as counted } from "./engine.js?v=20261225m";
+import { arrange } from "./garments.js?v=20261225m";
 
 export const CATS = ["Shirts and Tops", "Bottoms", "Jackets", "Shoes", "Accessories", "Ethnic Wear", "Other"];
 export const SEASONS = ["Summer", "Monsoon", "Autumn", "Winter", "Spring"];
@@ -71,7 +71,7 @@ const minimumText = () => new Set(Object.values(LEAST)).size === 1 ? `at least $
 /** What's still needed before outfits can be made, and which uploads are the same piece again. */
 export const minimum = (S, action = true) => {
   const { rows } = counted(S.items), short = rows.filter((r) => r.have < r.need), same = short.flatMap((r) => r.repeats), left = S.photos.filter((p) => ["uploaded", "analysing"].includes(p.status)).length;
-  return `<section class="card minimum"><span class="tag">BEFORE WE STYLE YOU</span><h2>Add ${listed(short.map((r) => `${r.need - r.have} more ${KINDS[r.slot][r.need - r.have === 1 ? 0 : 1]}`))}.</h2><p class="muted">Good combinations need variety, so we need ${minimumText()}. The same piece uploaded again counts once.</p>
+  return `<section class="card minimum"><span class="tag">BEFORE WE STYLE YOU</span><h2>Add ${listed(short.map((r) => `${r.need - r.have} more ${KINDS[r.slot][r.need - r.have === 1 ? 0 : 1]}`))}.</h2><p class="muted">Good combinations need variety, so we need ${minimumText()}. ${LEAST.layer ? "" : "Jackets are optional. "}The same piece uploaded again counts once.</p>
 <ul class="stock">${rows.map((r) => `<li class="${r.have >= r.need ? "done" : ""}"><div class="row"><strong>${KINDS[r.slot][1].replace("pairs of ", "").replace(/^./, (c) => c.toUpperCase())}</strong><b>${r.have >= r.need ? "✓ " : ""}${Math.min(r.have, r.need)} of ${r.need}</b></div><div class="progress" aria-hidden="true"><span style="width:${Math.min(100, r.have * 100 / r.need)}%"></span></div><small>${KINDS[r.slot][2]}</small></li>`).join("")}</ul>
 ${same.length ? `<div class="same" role="status"><strong>${same.length === 1 ? "One piece is" : "Some pieces are"} repeated</strong>${same.map((x) => `<p>We found "${esc(x.title)}" ${x.times} times. These look the same, so they count as 1. Please upload different ones.</p>`).join("")}</div>` : ""}${left ? `<p class="muted" role="status">${busy(`Still reading ${left} ${left === 1 ? "photo" : "photos"}. These numbers will go up as we find more.`)}</p>` : ""}${action ? `<button class="btn primary" data-go="add">Add different clothes →</button>` : ""}</section>`;
 };

@@ -162,8 +162,9 @@ export function score(p) {
   };
 }
 
-/** How many different pieces of each kind someone needs before outfits are worth making. Change the numbers here. */
-export const LEAST = { top: 4, bottom: 4, layer: 4, shoes: 4 };
+/** How many different pieces of each kind someone needs before outfits are worth making. Change the numbers here.
+    Jackets (layer) are left out on purpose: they are optional. */
+export const LEAST = { top: 4, bottom: 4, shoes: 4 };
 /** What someone has towards that. Pieces that look the same count once, however often they were photographed. */
 export function stock(items, least = LEAST) {
   const root = (i) => items.find((x) => x.id === i.duplicate_of) ?? i;

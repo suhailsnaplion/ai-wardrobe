@@ -86,9 +86,9 @@ test("the same file can't be added twice", async () => {
 test("failures are recorded, explained and can be retried", async () => {
   const u = await user(), p = await u.photo();
   s.ai.answer = () => Response.json({ error: { code: "insufficient_quota", message: "secret detail" } }, { status: 429 });
-  await assertRejects(() => u.call("analyze-photo", { photo_id: p }), Error, "no credit left");
+  await assertRejects(() => u.call("analyze-photo", { photo_id: p }), Error, "paused for now");
   const row = (await u.sb.from("photos").select("*").single()).data!;
-  assertEquals([row.status, row.error], ["failed", "The OpenAI account has no credit left."]);
+  assertEquals([row.status, row.error], ["failed", "Our styling system is paused for now. Please try again later."]);
   s.ai.answer = () => ({ people: [], items: look() });
   assertEquals((await u.call("analyze-photo", { photo_id: p })).items, 3);
 });
@@ -130,6 +130,53 @@ test("a plan fills all three days and saves the missing piece", async () => {
   assertEquals(r.outfits.map((o: any) => o.for_date).filter(Boolean).sort(), days.map((d) => d.date));
   const { data } = await u.sb.from("profiles").select("missing_piece").single();
   assertEquals(data!.missing_piece.goes_with.length, 2);
+});
+
+test("an outfit is pictured once, only for its owner, and again after a swap", async () => {
+  const u = await user(), other = await user();
+  s.ai.answer = () => ({ people: [], items: look() });
+  for (let i = 0; i < 2; i++) await u.call("analyze-photo", { photo_id: await u.photo() });
+  const ids = (await u.items()).map((i) => i.id);
+  s.ai.answer = () => outfits([1, 2, 3]);
+  const o = (await u.call("suggest", { kind: "occasion", request: "Dinner", days })).outfits[0];
+  const images = ids.map((item_id) => ({ item_id, jpeg: "/9j/AAAA" })), ask = (more = {}) => u.call("try-on", { outfit_id: o.id, images, ...more });
+  const looks = async () => (await s.db.query("select 1 from ai_usage where kind = 'look' and user_id = $1", [u.id])).rows.length;
+
+  await assertRejects(() => other.call("try-on", { outfit_id: o.id, images }), Error, "no longer exists");
+  await assertRejects(() => ask({ images: images.slice(0, 2) }), Error, "couldn't open");
+  await assertRejects(() => ask({ images: ids.map((item_id) => ({ item_id, jpeg: "https://example.com/x" })) }), Error, "couldn't open");
+  s.ai.answer = () => Response.json({ error: { code: "model_not_found", message: "OpenAI detail" } }, { status: 403 });
+  await assertRejects(() => ask(), Error, "isn't switched on yet");
+  assertEquals(await looks(), 0);                                  // a refused job isn't counted
+
+  s.ai.answer = () => btoa("picture");
+  assertEquals((await ask()).look_items, o.item_ids);
+  const r = s.ai.requests.at(-1), n = s.ai.requests.length;
+  assertEquals([r.images.length, r.store, r.output_format], [3, false, "jpeg"]);
+  assert(r.prompt.includes("Image 1: Navy cotton shirt") && !("input_fidelity" in r));
+  const file = `${u.id}/look-${o.id}.jpg`;
+  assertEquals(await (await u.sb.storage.from("wardrobe").download(file)).data!.text(), "picture");
+  assert((await other.sb.storage.from("wardrobe").download(file)).error);
+  await ask();
+  assertEquals(s.ai.requests.length, n);                           // already made
+  await ask({ again: true });
+  await u.sb.from("outfits").update({ item_ids: [ids[3], ids[1], ids[2]] }).eq("id", o.id);
+  await ask();
+  assertEquals([s.ai.requests.length, await looks()], [n + 2, 3]);
+
+  Deno.env.set("DAILY_LOOK_LIMIT", "3");
+  await assertRejects(() => ask({ again: true }), Error, "today's limit");
+  Deno.env.delete("DAILY_LOOK_LIMIT");
+});
+
+test("nothing shown to users names the AI provider", async () => {
+  for (const f of ["index.html", "js/app.js", "js/views.js", "js/api.js", "js/config.js"]) {
+    assert(!/open ?ai|gpt/i.test(await Deno.readTextFile(new URL("../docs/" + f, import.meta.url))), f);
+  }
+  for (const f of ["_shared/common", "analyze-photo/index", "suggest/index", "try-on/index"]) {
+    const code = await Deno.readTextFile(new URL(`../supabase/functions/${f}.ts`, import.meta.url));
+    for (const m of code.matchAll(/new Problem\((.*)/g)) assert(!/open ?ai|gpt/i.test(m[1]), m[1]);
+  }
 });
 
 test("deleting an account removes its photos and rows", async () => {

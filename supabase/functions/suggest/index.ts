@@ -138,5 +138,5 @@ serve(async ({ admin, userId, body }) => {
         ? { name: cut(missing.name, 80), reason: cut(missing.reason, 300), goes_with: goes } : null,
     }).eq("id", userId));
   }
-  return { outfits: saved, note: good.length < want ? note || `Your wardrobe makes ${good.length} complete outfits for now.` : null };
+  return { outfits: saved, note: good.length < want ? note || `Your wardrobe makes ${good.length} complete ${good.length === 1 ? "outfit" : "outfits"} for now.` : null };
 });

@@ -1,5 +1,5 @@
 // Everything that talks to Supabase or the weather service.
-import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js?v=20261225d";
 
 export const ready = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 export const sb = ready
@@ -38,8 +38,11 @@ export async function loadAll(uid) {
     sb.from("outfits").select("*").order("created_at", { ascending: false }).limit(200).then(ok),
     sb.from("wishlist").select("*").then(ok),
   ]);
-  return { profile, photos, items, outfits, wishlist, urls: await photoUrls(photos) };
+  return { profile, photos, items, outfits, wishlist, urls: await photoUrls([...photos, ...lookFiles(uid, outfits)]) };
 }
+
+/** The saved pictures of outfits on a model, in the shape photoUrls expects. */
+export const lookFiles = (uid, outfits) => outfits.filter((o) => o.look_items).map((o) => ({ id: o.id, path: `${uid}/look-${o.id}.jpg` }));
 
 /** Private photos need temporary links. These last an hour. */
 export async function photoUrls(photos) {
@@ -79,6 +82,21 @@ export async function shrink(file) {
   const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.88));
   if (!blob) throw new Error(`We couldn't prepare ${file.name}.`);
   return { blob, width: c.width, height: c.height };
+}
+
+/** Cuts one item out of its photo, as the text of a small JPEG. */
+export async function cutOut(url, box) {
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.src = url;
+  try { await img.decode(); } catch { throw new Error("We couldn't open one of your photos. Please refresh and try again."); }
+  const pad = 0.02, x = Math.max(0, box.x - pad), y = Math.max(0, box.y - pad);
+  const w = (Math.min(1, box.x + box.w + pad) - x) * img.naturalWidth, h = (Math.min(1, box.y + box.h + pad) - y) * img.naturalHeight;
+  const s = Math.min(1, 1024 / Math.max(w, h)), c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w * s));
+  c.height = Math.max(1, Math.round(h * s));
+  c.getContext("2d").drawImage(img, x * img.naturalWidth, y * img.naturalHeight, w, h, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.9).split(",")[1];
 }
 
 export async function savePhoto(uid, file, hash) {

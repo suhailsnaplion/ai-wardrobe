@@ -239,3 +239,14 @@ html{scroll-padding-top:86px}
 .showcase-product:first-child img{object-fit:cover}
 @media(max-width:700px){.showcase-main{height:330px}.showcase-image{height:100%}.showcase-product{padding:8px}.showcase-product span{font-size:8px;letter-spacing:.3px}}
 .screen:has(.landing){animation:none}
+
+/* An outfit on a dummy model */
+.look-photo{position:relative;display:block;width:100%;padding:0;border:0;background:#f7f1ea;cursor:zoom-in}
+.look-photo img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover}
+.look-photo span{position:absolute;left:10px;bottom:10px;background:#fffaf6e6;color:#8f3514;border-radius:20px;padding:4px 10px;font-size:11px;font-weight:750}
+.try-on{width:100%;margin-top:14px;background:#ffe6d6;color:#9a3412;border:1px solid #f6c9ac}
+.try-on:disabled{opacity:1;cursor:progress}
+.try-note{font-size:12px;margin:7px 0 0;text-align:center}
+.look-large{display:block;max-width:100%;max-height:62vh;margin:0 auto;border-radius:16px;background:#f7f1ea}
+.screen.still{animation:none}
+@media(max-width:760px){.three-col:has(>.outfit-card){grid-template-columns:1fr}}

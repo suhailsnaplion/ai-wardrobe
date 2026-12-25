@@ -6,3 +6,5 @@ verify_jwt = true
 verify_jwt = true
 [functions.delete-account]
 verify_jwt = true
+[functions.try-on]
+verify_jwt = true

@@ -1,9 +1,9 @@
-import { explain, forecast, hashFile, loadAll, ok, photoUrls, ready, run, savePhoto, sb } from "./api.js?v=20261225c";
-import { doubles, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225c";
+import { cutOut, explain, forecast, hashFile, loadAll, lookFiles, ok, photoUrls, ready, run, savePhoto, sb } from "./api.js?v=20261225d";
+import { doubles, hasLook, iso, mine, modals, pieces, views, waitingPhotos } from "./views.js?v=20261225d";
 
 const $ = (q) => document.querySelector(q);
-const fresh = () => ({ screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, uploading: null, weather: null, profile: null, uid: null });
-let S = fresh(), lastFocus = null, linksAt = 0, working = false, recovering = false;
+const fresh = () => ({ screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, dressing: [], uploading: null, weather: null, profile: null, uid: null });
+let shown = "", S = fresh(), lastFocus = null, linksAt = 0, working = false, recovering = false;
 const NO_NAV = ["setup", "welcome", "auth", "checkEmail", "newPassword", "onboarding", "closet", "celebration"];
 
 function toast(text) {
@@ -25,7 +25,10 @@ function render() {
     b.classList.toggle("active", on);
     on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
   });
-  $("#app").innerHTML = `<section class="screen">${views[S.screen](S)}</section>`;
+  // Fade in only when moving to another screen, not on every small update.
+  const place = S.screen + S.step, still = place === shown ? "still" : "";
+  shown = place;
+  $("#app").innerHTML = `<section class="screen ${still}">${views[S.screen](S)}</section>`;
   if (keep && $("#" + keep.id)) {
     const n = $("#" + keep.id);
     n.focus({ preventScroll: true });
@@ -206,6 +209,30 @@ async function suggest(kind, request) {
   }
 }
 
+/** Makes the picture of an outfit on a dummy model. People can keep using the app meanwhile. */
+async function dress(id, again) {
+  const uid = S.uid, o = find("outfits", id);
+  if (S.dressing.includes(id)) return;
+  S.dressing.push(id);
+  refresh();
+  try {
+    const images = await Promise.all(pieces(S, o).map(async (i) => ({ item_id: i.id, jpeg: await cutOut(S.urls[i.photo_id], i.box) })));
+    const { look_items } = await run("try-on", { outfit_id: id, images, again });
+    if (S.uid !== uid) return;
+    const links = await photoUrls(lookFiles(uid, [{ id, look_items }]));
+    if (S.uid !== uid) return;
+    o.look_items = look_items;
+    Object.assign(S.urls, links);
+    if (!hasLook(S, o)) return;                                    // an item was swapped meanwhile
+    if (["results", "saved"].includes(S.screen) && !$("#modal-root").innerHTML) modal(modals.look(S, o));
+    else toast(`"${o.title}" is ready to see on a model.`);
+  } catch (e) {
+    if (S.uid === uid) { console.error(e); toast(explain(e)); }
+  } finally {
+    if (S.uid === uid) { S.dressing = S.dressing.filter((x) => x !== id); refresh(); }
+  }
+}
+
 function readProfile() {
   const age = $("#age").value ? Number($("#age").value) : null;
   const v = { name: $("#name").value.trim(), age, gender: $("#gender").value, city: $("#city").value.trim() };
@@ -317,6 +344,8 @@ const clicks = {
     ok(await sb.from("wears").upsert({ outfit_id: v, item_ids: pieces(S, o).map((i) => i.id), worn_on: on }, { onConflict: "user_id,outfit_id,worn_on" }));
     toast("Looking good. We'll suggest something different next time.");
   },
+  look: (v) => { const o = find("outfits", v); hasLook(S, o) ? modal(modals.look(S, o)) : void dress(v); },
+  relook: (v) => { closeModal(); void dress(v, true); },
   swap: (v) => modal(modals.swap(S, find("outfits", v))),
   swapOut: (v, b) => modal(modals.swapIn(S, find("outfits", b.dataset.outfit), find("items", v))),
   swapIn: async (v, b) => {
@@ -417,6 +446,6 @@ document.addEventListener("keydown", (e) => {
 // Private photo links expire after an hour, so renew them when someone comes back.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || !S.uid || Date.now() - linksAt < 45 * 60_000) return;
-  attempt(async () => { S.urls = await photoUrls(S.photos); linksAt = Date.now(); refresh(); });
+  attempt(async () => { S.urls = await photoUrls([...S.photos, ...lookFiles(S.uid, S.outfits)]); linksAt = Date.now(); refresh(); });
 });
 start();

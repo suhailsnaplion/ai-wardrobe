@@ -26,7 +26,8 @@ export async function startStack(port: number) {
     -- Supabase projects have granted this by default; the migration has to cope with it.
     alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
     alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;`);
-  for await (const f of Deno.readDir(new URL("supabase/migrations", root))) await db.exec(await Deno.readTextFile(new URL("supabase/migrations/" + f.name, root)));
+  const steps = [...Deno.readDirSync(new URL("supabase/migrations", root))].map((f) => f.name).sort();
+  for (const f of steps) await db.exec(await Deno.readTextFile(new URL("supabase/migrations/" + f, root)));
 
   const files = new Map<string, Uint8Array>();
   const types = Object.fromEntries((await db.query<any>(`select table_name || '.' || column_name k, case when data_type = 'ARRAY' then udt_name when data_type = 'jsonb' then 'jsonb' else '' end t from information_schema.columns where table_schema = 'public'`)).rows.map((r) => [r.k, r.t]));
@@ -165,7 +166,7 @@ export async function startStack(port: number) {
         const raw = Array.from(body, (c) => String.fromCharCode(c)).join(""), at = raw.search(/name="";? ?filename=/);
         body = body.slice(raw.indexOf("\r\n\r\n", at) + 4, raw.indexOf("\r\n--" + edge, at));
       }
-      await as(w, "insert into storage.objects (bucket_id, name) values ('wardrobe', $1)", [name]);
+      await as(w, "insert into storage.objects (bucket_id, name) values ('wardrobe', $1)" + (req.headers.get("x-upsert") === "true" ? " on conflict do nothing" : ""), [name]);
       files.set(name, body);
       return json({ Key: path, Id: "x" });
     }
@@ -178,7 +179,7 @@ export async function startStack(port: number) {
   Deno.env.set("SUPABASE_SECRET_KEYS", '{"default":"service"}');
   Deno.env.set("OPENAI_API_KEY", "test");
   const realServe = Deno.serve, functions: Record<string, (r: Request) => Promise<Response>> = {};
-  for (const f of ["analyze-photo", "suggest", "delete-account"]) {
+  for (const f of ["analyze-photo", "suggest", "try-on", "delete-account"]) {
     (Deno as any).serve = (h: any) => { functions[f] = h; };
     await import(new URL(`supabase/functions/${f}/index.ts?${port}`, root).href);
   }
@@ -187,11 +188,13 @@ export async function startStack(port: number) {
   const ai: Fake = { requests: [], answer: () => ({}) };
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (input: any, init?: any) => {
-    if (String(input?.url ?? input) !== "https://api.openai.com/v1/responses") return realFetch(input, init);
+    const to = String(input?.url ?? input);
+    if (!to.startsWith("https://api.openai.com/")) return realFetch(input, init);
     const body = JSON.parse(init.body);
     ai.requests.push(body);
     const a = await ai.answer(body);
     if (a instanceof Response) return a;
+    if (to.endsWith("/images/edits")) return Response.json({ usage: { input_tokens: 2000, output_tokens: 1600 }, data: [{ b64_json: a }] });
     return Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 900 }, output: [{ type: "reasoning" }, { type: "message", content: [{ type: "output_text", text: JSON.stringify(a) }] }] });
   };
 

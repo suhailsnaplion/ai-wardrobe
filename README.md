@@ -3,11 +3,11 @@
 Photograph the clothes you own, get a catalogue, and get new outfits from it.
 
 - `docs/`: the website. Plain HTML, CSS and JavaScript, served by GitHub Pages.
-- `supabase/`: the database, private photo storage, access rules and three server functions.
+- `supabase/`: the database, private photo storage, access rules and four server functions.
 - `tests/`: a free local copy of everything, with made-up AI answers.
 
 Supabase holds accounts, photos and the catalogue. OpenAI does all the thinking: finding each item, writing its
-title, description and tags, spotting repeats, and choosing outfits. Weather comes from Open-Meteo.
+title, description and tags, spotting repeats, choosing outfits, and picturing an outfit on a dummy model. Weather comes from Open-Meteo.
 
 ## Going live
 
@@ -34,11 +34,15 @@ Optional secrets, next to the OpenAI key:
 
 | Name | Default | What it does |
 |---|---|---|
-| `OPENAI_MODEL` | `gpt-6.1-terra` | The model used for everything |
+| `OPENAI_MODEL` | `gpt-6.1-terra` | Reads photos and picks outfits |
+| `OPENAI_IMAGE_MODEL` | `gpt-image-2.6-sunburst` | Makes the pictures on a model |
+| `OPENAI_IMAGE_QUALITY` | `medium` | `low` is cheaper, `high` is sharper and dearer |
 | `SITE_ORIGIN` | any site | Limits which site can call the functions, e.g. `https://you.github.io` |
 | `DAILY_PHOTO_LIMIT` | 60 | Photos read per person per day |
 | `DAILY_SUGGEST_LIMIT` | 20 | Outfit requests per person per day |
-| `DAILY_TOTAL_LIMIT` | 300 | AI requests per day for everyone together |
+| `DAILY_TOTAL_LIMIT` | 300 | Photos and outfit requests per day for everyone together |
+| `DAILY_LOOK_LIMIT` | 10 | Model pictures per person per day |
+| `DAILY_TOTAL_LOOK_LIMIT` | 50 | Model pictures per day for everyone together |
 
 Anyone who signs up spends your OpenAI credit, up to these limits. Set a monthly budget in OpenAI too.
 

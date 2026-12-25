@@ -1,11 +1,13 @@
 // Try the app without any accounts:  deno run -A tests/dev.ts   then open http://127.0.0.1:54380
+import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { look, outfits, person, startStack } from "./stack.ts";
 
 const s = await startStack(54380), wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const tops = [["Navy cotton shirt", "Navy"], ["Maroon overshirt", "Maroon"], ["Olive polo", "Olive"]];
 let photos = 0;
 s.ai.answer = async (b) => {
-  await wait(500);
+  await wait(b.images ? 3000 : 500);
+  if (b.images) return encodeBase64(await Deno.readFile(new URL("../docs/img/pant.avif", import.meta.url)));    // stands in for the model picture
   const text = b.input[0].content.at(-1).text as string;
   if (b.text.format.name === "wardrobe_photo") {
     if (text.includes("is 800 x")) return { people: [person(1), person(2)], items: [...look(0, { person_number: 1 }), ...look(400, { person_number: 2 })] };

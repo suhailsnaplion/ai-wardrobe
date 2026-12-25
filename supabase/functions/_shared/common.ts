@@ -56,12 +56,13 @@ export function ok<T>(r: { data: T; error: unknown }): T {
 
 const limit = (name: string, fallback: number) => Number(Deno.env.get(name)) || fallback;
 
-export async function claim(admin: SupabaseClient, userId: string, kind: "photo" | "suggest"): Promise<number> {
+export async function claim(admin: SupabaseClient, userId: string, kind: "photo" | "suggest" | "look"): Promise<number> {
+  const mine = { photo: limit("DAILY_PHOTO_LIMIT", 60), suggest: limit("DAILY_SUGGEST_LIMIT", 20), look: limit("DAILY_LOOK_LIMIT", 10) };
   const id = ok(await admin.rpc("claim_ai_call", {
     p_user: userId,
     p_kind: kind,
-    p_user_limit: kind === "photo" ? limit("DAILY_PHOTO_LIMIT", 60) : limit("DAILY_SUGGEST_LIMIT", 20),
-    p_total_limit: limit("DAILY_TOTAL_LIMIT", 300),
+    p_user_limit: mine[kind],
+    p_total_limit: kind === "look" ? limit("DAILY_TOTAL_LOOK_LIMIT", 50) : limit("DAILY_TOTAL_LIMIT", 300),
   }));
   if (!id) throw new Problem("You've reached today's limit. Please try again tomorrow.", 429);
   return id as number;
@@ -69,54 +70,69 @@ export async function claim(admin: SupabaseClient, userId: string, kind: "photo"
 
 type Content = { type: "input_text"; text: string } | { type: "input_image"; image_url: string; detail: "original" };
 
+/** Sends one request to OpenAI. Messages shown to users never name the provider; the logs do. */
+// deno-lint-ignore no-explicit-any
+export async function callOpenAI(path: string, body: unknown, timeout: number): Promise<any> {
+  const key = Deno.env.get("OPENAI_API_KEY");
+  if (!key) throw new Problem("Our styling system isn't set up yet.", 503);
+  let res: Response;
+  // deno-lint-ignore no-explicit-any
+  let data: any;
+  try {
+    res = await fetch(`https://api.openai.com/v1/${path}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(timeout),
+      body: JSON.stringify(body),
+    });
+    data = await res.json();
+  } catch (e) {
+    console.error("OpenAI unreachable", e);
+    throw new Problem("Our system took too long to answer. Please try again.", 504);
+  }
+  if (!res.ok) {
+    const code = data?.error?.code;
+    console.error("OpenAI error", res.status, code, data?.error?.message);
+    if (code === "moderation_blocked") throw new Problem("We can't make a picture of this outfit. Please try a different one.", 422);
+    if ([401, 403].includes(res.status) || code === "model_not_found") throw new Problem("This feature isn't switched on yet. Please try again later.", 503);
+    if (code === "insufficient_quota") throw new Problem("Our styling system is paused for now. Please try again later.", 503);
+    if (res.status === 429) throw new Problem("We're a little busy. Please try again in a minute.", 503);
+    throw new Problem("Our system couldn't process this. Please try again.", 502);
+  }
+  return data;
+}
+
+/** Adds what a job used to its row in ai_usage. */
+export async function record(admin: SupabaseClient, usageId: number, used?: { input_tokens: number; output_tokens: number }) {
+  if (!used) return;
+  const { data: row } = await admin.from("ai_usage").select("input_tokens, output_tokens").eq("id", usageId).single();
+  await admin.from("ai_usage").update({
+    input_tokens: (row?.input_tokens ?? 0) + used.input_tokens,
+    output_tokens: (row?.output_tokens ?? 0) + used.output_tokens,
+  }).eq("id", usageId);
+}
+
 /** One OpenAI request whose answer must match the given JSON schema. */
 export async function askOpenAI<T>(admin: SupabaseClient, usageId: number, o: {
   name: string; schema: unknown; instructions: string; content: Content[];
 }): Promise<T> {
-  const key = Deno.env.get("OPENAI_API_KEY");
-  if (!key) throw new Problem("The OpenAI key hasn't been added to Supabase yet.", 503);
-  let res: Response;
-  try {
-    res = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(100_000),
-      body: JSON.stringify({
-        model: Deno.env.get("OPENAI_MODEL") ?? "gpt-6.1-terra",
-        store: false,
-        reasoning: { effort: "low" },
-        max_output_tokens: 12000,
-        instructions: o.instructions,
-        input: [{ role: "user", content: o.content }],
-        text: { format: { type: "json_schema", name: o.name, strict: true, schema: o.schema } },
-      }),
-    });
-  } catch (e) {
-    console.error("OpenAI unreachable", e);
-    throw new Problem("OpenAI took too long to answer. Please try again.", 504);
-  }
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    console.error("OpenAI error", res.status, data?.error?.code, data?.error?.message);
-    if (res.status === 401) throw new Problem("OpenAI rejected the key saved in Supabase.", 503);
-    if (data?.error?.code === "insufficient_quota") throw new Problem("The OpenAI account has no credit left.", 503);
-    if (res.status === 429) throw new Problem("OpenAI is busy. Please try again in a minute.", 503);
-    throw new Problem("OpenAI couldn't process this. Please try again.", 502);
-  }
-  if (data?.usage) {
-    const { data: row } = await admin.from("ai_usage").select("input_tokens, output_tokens").eq("id", usageId).single();
-    await admin.from("ai_usage").update({
-      input_tokens: (row?.input_tokens ?? 0) + data.usage.input_tokens,
-      output_tokens: (row?.output_tokens ?? 0) + data.usage.output_tokens,
-    }).eq("id", usageId);
-  }
+  const data = await callOpenAI("responses", {
+    model: Deno.env.get("OPENAI_MODEL") ?? "gpt-6.1-terra",
+    store: false,
+    reasoning: { effort: "low" },
+    max_output_tokens: 12000,
+    instructions: o.instructions,
+    input: [{ role: "user", content: o.content }],
+    text: { format: { type: "json_schema", name: o.name, strict: true, schema: o.schema } },
+  }, 100_000);
+  await record(admin, usageId, data?.usage);
   // deno-lint-ignore no-explicit-any
   const parts = (data?.output ?? []).filter((x: any) => x.type === "message").flatMap((x: any) => x.content);
   // deno-lint-ignore no-explicit-any
-  if (parts.some((p: any) => p.type === "refusal")) throw new Problem("OpenAI declined to look at this.", 422);
+  if (parts.some((p: any) => p.type === "refusal")) throw new Problem("We can't read this one. Please try a different photo or request.", 422);
   // deno-lint-ignore no-explicit-any
   const text = parts.filter((p: any) => p.type === "output_text").map((p: any) => p.text).join("");
-  if (data?.status !== "completed" || !text) throw new Problem("OpenAI's answer was cut short. Please try again.", 502);
+  if (data?.status !== "completed" || !text) throw new Problem("The answer was cut short. Please try again.", 502);
   return JSON.parse(text) as T;
 }
 

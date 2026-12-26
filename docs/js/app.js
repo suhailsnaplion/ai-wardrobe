@@ -1,7 +1,7 @@
-import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261225s";
-import { avoidPicker, callIt, doubles, eta, hasLook, iso, mine, modals, outfitStyles, pieces, plenty, views, waitingPhotos } from "./views.js?v=20261225s";
-import { unwanted } from "./engine.js?v=20261225s";
-import { freshStyle, styleActions, styleViews } from "./style.js?v=20261225s";
+import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261226a";
+import { avoidPicker, callIt, doubles, eta, hasLook, iso, mine, modals, outfitStyles, pieces, plenty, views, waitingPhotos, wearable } from "./views.js?v=20261226a";
+import { unwanted } from "./engine.js?v=20261226a";
+import { freshStyle, styleActions, styleViews } from "./style.js?v=20261226a";
 
 Object.assign(views, styleViews);
 const $ = (q) => document.querySelector(q);
@@ -56,7 +56,9 @@ function go(screen) {
 /** Plans the first three days by itself, once, as soon as the catalogue is ready. */
 async function begin() {
   const now = () => S.screen === "home" && S.profile?.onboarded && !S.begun && !S.busy && !S.toUpload && plenty(S) && !waitingPhotos(S).length &&
-    !S.photos.some((p) => ["uploaded", "analysing"].includes(p.status)) && !S.outfits.some((o) => o.kind === "plan");
+    !S.photos.some((p) => ["uploaded", "analysing"].includes(p.status)) &&
+    // Plan again if a coming day was planned before today's dressing rules and breaks one of them.
+    (!S.outfits.some((o) => o.kind === "plan") || S.outfits.some((o) => o.kind === "plan" && o.for_date > iso() && o.feedback !== "down" && !wearable(S, o) && !S.outfits.some((x) => x.kind === "plan" && x.for_date === o.for_date && x.created_at > o.created_at)));
   if (!now()) return;
   const uid = S.uid;
   await S.sky;                                                     // the plan suits the weather, so wait for the forecast

@@ -439,3 +439,18 @@ body:has(.modal-backdrop){overflow:hidden}
 .pieces-link{display:block;width:100%;margin-top:8px;text-align:center}
 .avoid{margin:22px 0 18px}.avoid h3 small{font-weight:500;color:var(--muted)}.avoid>.muted{margin:0;font-size:13px}.avoid-own{display:flex;gap:9px;max-width:420px}.avoid-own input{margin:0;min-width:0}
 .avoid-row{margin-top:13px;padding:13px 15px;border:1px solid var(--line);border-radius:15px;background:#fff8f3}.avoid-row strong{font-size:13.500px}.avoid-row .chips{margin:9px 0 0}.avoid-row .chip{padding:7px 12px;font-size:12px}
+
+/* Accessories named on a card, each with its own way out */
+.worn-extras{display:flex;flex-wrap:wrap;gap:7px;margin:-6px 0 14px}.extra-chip{display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:6px 11px 6px 13px;border:1px solid #f2cdb4;border-radius:30px;background:#fff6ef;color:#7a4430;font-size:12px;font-weight:700;text-align:left}.extra-chip b{color:#c44a1c;font-size:11px}.extra-chip:hover{background:#ffe6d5}
+.opens .worn-extras,.opens .dropped{position:relative;z-index:1}.opens .worn-extras{width:fit-content}.tomorrow-copy .outfit-names{margin:14px 0 14px}
+@media(hover:none){.extra-chip{min-height:40px}}
+
+/* Style on phones: the three choices come first, without the big picture above them */
+@media(max-width:760px){
+.si-hero{padding:0 0 14px;gap:0}.si .hero-visual,.si-hero p{display:none}.si-hero h1{font-size:clamp(25px,7.6vw,34px);margin:8px 0 0}
+.si .feature-grid{gap:10px;margin:0}.si .feature-card{min-height:0;height:114px;border-radius:20px}.si .feature-card:last-child{grid-column:auto}
+.si .card-content{width:auto;height:100%;padding:12px 104px 12px 66px;display:flex;flex-direction:column;justify-content:center}
+.si .card-icon{position:absolute;left:14px;top:50%;margin:-20px 0 0;width:40px;height:40px;border-radius:13px;font-size:20px}
+.si .feature-card h2{font-size:17px;letter-spacing:-.4px;margin:0 0 4px;white-space:normal}.si .feature-card h2 br{display:none}.si .feature-card p{font-size:12.500px;line-height:1.4}
+.si .card-pill,.si .card-footer{display:none}.si .card-art{right:12px;top:10px;bottom:auto;width:80px;height:94px}.si .card-art.framed{right:14px;top:14px;width:74px;height:86px;border-width:4px}
+}

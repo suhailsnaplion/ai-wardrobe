@@ -40,7 +40,10 @@ async function combos(ctx: Ctx) {
 - style: one or two short, plain sentences on the look and why the pieces work together. Only facts you were given.
 - occasions: up to 3 it truly suits. Festive means Indian festivals and weddings.
 - adjust: from -25 to 5. Correct the engine's score where a trained eye would disagree. 0 when the score is fair.
-- wearable: false only when no stylish person would wear it, such as a clash the rules missed.
+- wearable: false when a stylish person wouldn't really wear it, such as a clash the rules missed. Women's outfits need extra
+  care: be false for narrow jeans under a kurti, pieces from two different ethnic sets, a denim jacket with a skirt, sneakers
+  or sports shoes with a long dress or skirt, leggings worn as trousers with a dressy top, or loose on loose with no shape.
+- Never mention accessories in title or style, as the owner may take them off.
 - Answer for every outfit, in order. ${SAFE}`,
     content: [{ type: "input_text", text: `${await person(ctx)}\n\nClothes:\n${lines(used)}\n\nOutfits:\n${sets.map((s, n) => `${n + 1}. items ${s.ids.map((i) => num.get(i)).join(", ")}; score ${s.score}`).join("\n")}` }],
   });

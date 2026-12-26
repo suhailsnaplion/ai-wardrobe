@@ -1,7 +1,7 @@
 // Asks OpenAI for outfits from the user's own catalogue, then checks each one is real and wearable.
 import { askOpenAI, claim, list, maybe, obj, ok, Problem, serve, str } from "../_shared/common.ts";
 // The same dressing rules the website uses, so both always agree.
-import { clash, combine, describe, looks, nameOf, readAll, spread, stylesOf, unwanted } from "../../../docs/js/engine.js";
+import { clash, combine, covers, describe, looks, nameOf, readAll, spread, stylesOf, suitsExtra, unwanted } from "../../../docs/js/engine.js";
 
 const numbers = list({ type: "integer" });
 const schema = obj({
@@ -22,6 +22,20 @@ const INSTRUCTIONS = `You are a practical, warm personal stylist. Build outfits 
   - tailored trousers: only with shirts, fine knits and formal shoes or loafers. Never with a T-shirt, polo or sneakers.
   - dress shoes: only with shirts and trousers. T-shirts and hoodies go with sneakers, never formal shoes.
   - Pieces whose saved occasions have nothing in common don't belong together.
+- Women's wear has its own rules, just as hard:
+  - kurti, kurta or kameez: with its own matching bottom, or plain black, white or beige straight trousers, palazzos,
+    leggings or a churidar. Never narrow or skinny jeans. Only a short everyday kurti may go with straight or wide jeans.
+  - a matched set (kameez with its trousers, lehenga with its blouse, sari with its blouse) stays together. Never mix sets.
+    Pieces with the same photo_id were worn together.
+  - skirt: with a neat, fitted, cropped or tucked-in top. Never with a denim or casual jacket; a cardigan or blazer is fine.
+  - long skirt or long dress: with sandals, flats, heels or ankle boots. Never sneakers. No sports or chunky shoes with any
+    skirt or dress.
+  - leggings: under a kurta or a long loose top, or as sportswear with sneakers. Not with a short dressy top.
+  - ethnic wear: with juttis, sandals, heels or dressy flats. Never sneakers, loafers or a western jacket.
+  - balance the shape: loose with fitted, not loose on loose.
+- If a build or height is given, choose cuts and proportions that tend to suit it. Never mention their body in any text.
+- Accessories: none, one or two, and only when they add something. Bangles and heavy traditional jewellery go only with
+  ethnic wear. Never use the same accessory in two outfits.
 - Every outfit must be a different combination. People repeat the same few outfits, so spread your choices across the
   wardrobe, favour fresh pairings, and avoid items and pairings worn recently.
 - Suit the weather, season, place and occasion. Lean towards the owner's preferred colours and styles, and learn from
@@ -49,14 +63,16 @@ export function problemWith(nums: number[], items: Item[], used: Set<string>, kn
   const picked = nums.map((n) => items[n - 1]);
   if (!nums.length || picked.some((p) => !p)) return "uses a number that isn't in the wardrobe";
   if (new Set(nums).size !== nums.length) return "lists an item twice";
-  if (used.has(keyOf(nums))) return "repeats another outfit";
+  if (used.has(clothesOf(nums, known))) return "repeats another outfit";
   const count = (c: string) => picked.filter((p) => p.category === c).length;
-  if (!count("Ethnic Wear") && !count("Other") && !(count("Shirts and Tops") && count("Bottoms"))) return "needs a top and a bottom";
+  if (!covers(nums.map((n) => known[n - 1]))) return "needs a top and a bottom, or one full-length piece";
   if (count("Shoes") > 1 || count("Bottoms") > 1) return "has two pairs of shoes or two bottoms";
   if (!count("Shoes") && items.some((i) => i.category === "Shoes")) return "has no shoes";
   const why = clash(nums.map((n) => known[n - 1]));
   return why ? `${why}, which people don't wear together` : null;
 }
+/** The clothes alone: other accessories don't make it another outfit. */
+const clothesOf = (nums: number[], known: ReturnType<typeof readAll>) => keyOf(nums.filter((n) => known[n - 1]?.slot !== "extra"));
 const keyOf = (nums: number[]) => [...nums].sort((a, b) => a - b).join(",");
 
 serve(async ({ admin, userId, body }) => {
@@ -75,7 +91,7 @@ serve(async ({ admin, userId, body }) => {
 
   const since = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10);
   const [profile, wears, disliked, recent] = await Promise.all([
-    admin.from("profiles").select("city, colours, styles, gender, avoid").eq("id", userId).single().then(ok),
+    admin.from("profiles").select("city, colours, styles, gender, height_cm, build, avoid").eq("id", userId).single().then(ok),
     admin.from("wears").select("item_ids, worn_on").eq("user_id", userId).gte("worn_on", since).limit(30).then(ok),
     admin.from("outfits").select("title, item_ids, feedback_note").eq("user_id", userId).eq("feedback", "down")
       .order("created_at", { ascending: false }).limit(10).then(ok),
@@ -102,7 +118,7 @@ serve(async ({ admin, userId, body }) => {
     task,
     `Today: ${new Date().toISOString().slice(0, 10)}. Place: ${profile?.city || "not given"}.`,
     `Prefers colours: ${profile?.colours.join(", ") || "any"}. Styles: ${profile?.styles.join(", ") || "any"}.`,
-    `Gender: ${cut(profile?.gender, 40) || "not given"}.`,
+    `Gender: ${cut(profile?.gender, 40) || "not given"}. Build: ${cut(profile?.build, 20) || "not given"}. Height: ${profile?.height_cm ? `${profile.height_cm} cm` : "not given"}.`,
     `Accessories to skip: ${avoid.map((a) => `${cut(a.what, 30)} (${a.styles?.length ? `in ${a.styles.join(", ")} outfits` : "always"})`).join("; ") || "none"}.`,
     `Worn in the last two weeks: ${JSON.stringify(wears?.map((w) => ({ on: w.worn_on, items: nums(w.item_ids) })))}`,
     `Suggested recently, so avoid repeating: ${JSON.stringify(recent?.map((o) => nums(o.item_ids)))}`,
@@ -111,6 +127,15 @@ serve(async ({ admin, userId, body }) => {
   ].join("\n");
 
   const good: Outfit[] = [], used = new Set<string>(), daysDone = new Set<number>();
+  const worn = new Map<string, number>();
+  /** Drops accessories that don't belong with the clothes, and ones another outfit here already uses. */
+  const trim = (list: number[]) => {
+    const parts = list.map((n) => known[n - 1]).filter(Boolean);
+    return list.filter((n) => {
+      const x = known[n - 1];
+      return !x || x.slot !== "extra" || (suitsExtra(x, parts) > 0 && (worn.get(x.twin) ?? 0) < (["watch", "belt"].includes(x.kind ?? "") ? 2 : 1));
+    });
+  };
   let note: string | null = null, missing: Answer["missing_piece"] = null, rejected: string[] = [];
   for (let round = 0; round < 2; round++) {       // the second round only replaces rejected outfits
     const more = !rejected.length ? "" : `\n\nAlready accepted: ${JSON.stringify(good.map((o) => ({ day: o.day, items: o.item_numbers })))}. ` +
@@ -131,20 +156,22 @@ serve(async ({ admin, userId, body }) => {
       const no = skipped(o);
       if (no.length && !round) { rejected.push(`"${cut(o.title, 40)}" uses items ${no.join(", ")}, which the owner asked to skip`); continue; }
       o.item_numbers = o.item_numbers.filter((n) => !no.includes(n));
+      o.item_numbers = trim(o.item_numbers);
       const why = problemWith(o.item_numbers, items, used, known);
       if (why) rejected.push(`"${cut(o.title, 40)}" ${why}`);
       else if (good.length < want) {
         const day = kind === "plan" && o.day && o.day >= 1 && o.day <= 3 && !daysDone.has(o.day) ? o.day : null;
         if (day) daysDone.add(day);
-        used.add(keyOf(o.item_numbers));
+        used.add(clothesOf(o.item_numbers, known));
+        for (const n of o.item_numbers) worn.set(known[n - 1].twin, (worn.get(known[n - 1].twin) ?? 0) + 1);
         good.push({ ...o, day });
       }
     }
     if (good.length >= want || !rejected.length) break;
   }
   if (kind === "plan" && good.length < 3) {      // never leave a day empty while the wardrobe has checked outfits to offer
-    const lately = new Set((recent ?? []).map((o) => keyOf(nums(o.item_ids) as number[])));
-    const spare = looks(combine(items)).filter((c) => !used.has(keyOf(nums(c.ids) as number[])) && !lately.has(keyOf(nums(c.ids) as number[])));
+    const lately = new Set((recent ?? []).map((o) => clothesOf(nums(o.item_ids) as number[], known)));
+    const spare = looks(combine(items, { build: profile?.build ?? "" })).filter((c) => !used.has(keyOf(nums(c.ids) as number[])) && !lately.has(keyOf(nums(c.ids) as number[])));
     for (const c of spread(spare, 3 - good.length, { disliked: (disliked ?? []).map((o) => o.item_ids) })) {
       good.push({ title: nameOf(c), reason: describe(c), occasion: c.occasions[0], item_numbers: nums(c.ids) as number[], day: null });
     }

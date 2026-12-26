@@ -1,8 +1,8 @@
 // Style Intelligence: Outfit Combinations, Wardrobe Gap Analysis and Shop Before You Buy.
-import { ok, picture, run, saveGarment, sb, shopLink, shrink } from "./api.js?v=20261225s";
-import { coloursIn, combine, describe, finish, fits as meantFor, keyOf, lookOf, looks, nameOf, OCCASIONS, priority, read, similar, spread, stylesOf, unwanted, verdict, worth } from "./engine.js?v=20261225s";
-import { able, atOnce, lift, rest } from "./garments.js?v=20261225s";
-import { board, busy, CATS, cleaned, crop, dropped, esc, garment, gone, hasLook, mine, minimum, outfitMedia, parts, plenty, tryOn } from "./views.js?v=20261225s";
+import { ok, picture, run, saveGarment, sb, shopLink, shrink } from "./api.js?v=20261226a";
+import { coloursIn, combine, describe, finish, fits as meantFor, keyOf, lookOf, looks, nameOf, OCCASIONS, priority, read, similar, spread, stylesOf, unwanted, verdict, worth } from "./engine.js?v=20261226a";
+import { able, atOnce, lift, rest } from "./garments.js?v=20261226a";
+import { board, busy, CATS, cleaned, crop, dropped, esc, garment, gone, hasLook, mine, minimum, outfitMedia, parts, plenty, tryOn, wornLine } from "./views.js?v=20261226a";
 
 const rupee = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
 const many = (n, one, more = one + "s") => `${n.toLocaleString("en-IN")} ${n === 1 ? one : more}`;
@@ -16,9 +16,9 @@ export const freshStyle = () => ({ occasion: "All", season: "Any", count: PAGE, 
 // ---------- shared facts, worked out once per wardrobe ----------
 let memo = { key: "", all: [] };
 function everything(S) {
-  const items = mine(S), key = items.map((i) => [i.id, i.category, i.type, i.title, i.colour, i.pattern, i.fabric, i.season, i.occasion, i.tags].join("~")).join("|");
+  const items = mine(S), key = items.map((i) => [i.id, i.category, i.type, i.title, i.colour, i.pattern, i.fabric, i.season, i.occasion, i.tags].join("~")).join("|") + S.profile.build;
   // `every` is each wearable version; `all` is what a person would call an outfit, each look once.
-  if (memo.key !== key) { const every = combine(items); memo = { key, every, all: looks(every), items, worth: new Map(), rank: new Map() }; }
+  if (memo.key !== key) { const every = combine(items, { build: S.profile.build }); memo = { key, every, all: looks(every), items, worth: new Map(), rank: new Map() }; }
   return memo;
 }
 const remember = (S, kind, id, make) => { const m = everything(S)[kind]; if (!m.has(id)) m.set(id, make()); return m.get(id); };
@@ -33,8 +33,10 @@ function full(S, c) {
   const r = c.row, avoid = S.profile.avoid;
   if (r && (r.saved || hasLook(S, r))) return r.item_ids;
   // A kept outfit remembers which accessories were taken out of it.
-  if (r) return r.item_ids.filter((id) => { const i = S.items.find((x) => x.id === id); return i && (read(i).slot !== "extra" || !speck(S, i) && !unwanted(i, stylesOf(c.parts.map((x) => x.item), suited(c, r)), avoid)); });
-  return [...c.ids, ...remember(S, "worth", "x" + c.key + JSON.stringify(avoid), () => finish(c, everything(S).items.filter((i) => read(i).slot !== "extra" || !speck(S, i)), avoid))];
+  const touches = remember(S, "worth", "x" + c.key + JSON.stringify(avoid), () => finish(c, everything(S).items.filter((i) => read(i).slot !== "extra" || !speck(S, i)), avoid));
+  // Only touches that still suit it stay, so one that was taken out never comes back.
+  if (r) return r.item_ids.filter((id) => { const i = S.items.find((x) => x.id === id); return i && (read(i).slot !== "extra" || touches.includes(id) && !unwanted(i, stylesOf(c.parts.map((x) => x.item), suited(c, r)), avoid)); });
+  return [...c.ids, ...touches];
 }
 
 /** Which combinations to show. The order is kept while someone browses, so cards never jump about. */
@@ -75,7 +77,7 @@ const badge = (n) => `<span class="score ${n >= 85 ? "top" : ""}" title="How wel
 const model = (S, c) => c.row && (S.dressing.includes(c.row.id) || c.row.item_ids.join() === full(S, c).join()) ? tryOn(S, c.row) : `<button class="btn try-on" data-combo-do="look" data-key="${esc(c.key)}">✦ See it on a model</button>`;
 const comboCard = (S, c) => {
   const f = facts(c), r = c.row;
-  return `<article class="outfit-card combo">${r && hasLook(S, r) && !S.dressing.includes(r.id) ? `<div class="combo-open">${outfitMedia(S, r)}${badge(f.score)}</div>` : `<button class="combo-open" data-combo="${esc(c.key)}" aria-label="See the pieces in ${esc(f.title)}">${board(S, byId(S, full(S, c)))}${badge(f.score)}</button>`}<div class="outfit-content"><div class="tags">${f.occasions.map((o) => `<span>${esc(o)}</span>`).join("")}</div><h3>${esc(f.title)}</h3><p class="muted">${esc(f.style)}</p><p class="outfit-names">${esc(byId(S, full(S, c)).map((i) => i.title).join(" · "))}</p><div class="outfit-buttons">${model(S, c)}<div class="feedback"><button data-combo-do="up" data-key="${esc(c.key)}" aria-pressed="${r?.feedback === "up"}">${r?.feedback === "up" ? "♥ Liked" : "♡ Like"}</button><button data-combo-do="down" data-key="${esc(c.key)}">Not for me</button></div><div class="outfit-actions"><button class="btn primary" data-combo-do="save" data-key="${esc(c.key)}" aria-pressed="${Boolean(r?.saved)}">${r?.saved ? "✓ Saved" : "Save outfit"}</button><button class="btn light" data-combo="${esc(c.key)}">See the pieces</button></div></div></div></article>`;
+  return `<article class="outfit-card combo">${r && hasLook(S, r) && !S.dressing.includes(r.id) ? `<div class="combo-open">${outfitMedia(S, r)}${badge(f.score)}</div>` : `<button class="combo-open" data-combo="${esc(c.key)}" aria-label="See the pieces in ${esc(f.title)}">${board(S, byId(S, full(S, c)))}${badge(f.score)}</button>`}<div class="outfit-content"><div class="tags">${f.occasions.map((o) => `<span>${esc(o)}</span>`).join("")}</div><h3>${esc(f.title)}</h3><p class="muted">${esc(f.style)}</p>${wornLine(S, byId(S, full(S, c)), (i) => `data-combo-drop="${i.id}" data-key="${esc(c.key)}"`)}${dropped(S, r)}<div class="outfit-buttons">${model(S, c)}<div class="feedback"><button data-combo-do="up" data-key="${esc(c.key)}" aria-pressed="${r?.feedback === "up"}">${r?.feedback === "up" ? "♥ Liked" : "♡ Like"}</button><button data-combo-do="down" data-key="${esc(c.key)}">Not for me</button></div><div class="outfit-actions"><button class="btn primary" data-combo-do="save" data-key="${esc(c.key)}" aria-pressed="${Boolean(r?.saved)}">${r?.saved ? "✓ Saved" : "Save outfit"}</button><button class="btn light" data-combo="${esc(c.key)}">See the pieces</button></div></div></div></article>`;
 };
 /** The first outfits on Home, straight from someone's own clothes. They're ready at once, before any plan is made. */
 const preview = (S) => {
@@ -93,7 +95,7 @@ export const styleViews = {
     const quick = (icon, title, text) => `<div class="quick-item"><span class="quick-icon" aria-hidden="true">${icon}</span><div><strong>${title}</strong><small>${text}</small></div></div>`;
     return `<div class="si"><section class="si-hero"><div class="hero-copy"><span class="eyebrow">STYLE INTELLIGENCE</span><h1>Smarter style<br>from <em>your wardrobe.</em></h1><p>Discover new looks, find what's missing and make better buying decisions.</p></div>
 <div class="hero-visual" aria-hidden="true"><div class="orange-shape"></div><div class="spark">✳</div><img class="hero-person" src="img/style-man.webp" alt=""><div class="floating-closet">${["1596755094514-f87e34085b2c", "1541099649105-f69ad21f3246", "1542291026-7eec264c27ff", "1572635196237-14b3f281503f"].map((x) => `<img src="${U(x, 300)}" alt="">`).join("")}</div><div class="hero-note">✦ Your wardrobe has more possibilities.</div></div></section>
-<section class="feature-grid" aria-label="Style Intelligence features">${card("combos", "", "❖", "Outfit<br>Combinations", "Outfit Combinations", "Explore fresh looks made from the clothes you already own.", "FROM YOUR WARDROBE", `<img class="card-art" src="img/style-tee.webp" alt="">`, "Discover your combinations")}${card("gaps", "dark", "◎", "Wardrobe<br>Gap Analysis", "Wardrobe Gap Analysis", "Find missing essentials that unlock more looks from your wardrobe.", "PERSONALISED FOR YOU", `<img class="card-art" src="img/style-bomber.webp" alt="">`, "See what your wardrobe needs")}${card("check", "", "⚖", "Shop Before<br>You Buy", "Shop Before You Buy", "Check if a product fits your style and wardrobe before you purchase.", "BUY WITH CONFIDENCE", `<img class="card-art framed" src="${U("1551028719-00167b16eac5", 600)}" alt="">`, "Check your next purchase")}</section>
+<section class="feature-grid" aria-label="Style Intelligence features">${card("combos", "", "❖", "Outfit <br>Combinations", "Outfit Combinations", "Explore fresh looks made from the clothes you already own.", "FROM YOUR WARDROBE", `<img class="card-art" src="img/style-tee.webp" alt="">`, "Discover your combinations")}${card("gaps", "dark", "◎", "Wardrobe <br>Gap Analysis", "Wardrobe Gap Analysis", "Find missing essentials that unlock more looks from your wardrobe.", "PERSONALISED FOR YOU", `<img class="card-art" src="img/style-bomber.webp" alt="">`, "See what your wardrobe needs")}${card("check", "", "⚖", "Shop Before <br>You Buy", "Shop Before You Buy", "Check if a product fits your style and wardrobe before you purchase.", "BUY WITH CONFIDENCE", `<img class="card-art framed" src="${U("1551028719-00167b16eac5", 600)}" alt="">`, "Check your next purchase")}</section>
 <section><div class="si-heading"><h2>Your wardrobe, working harder.</h2><p>Three ways modo. helps you get more from what you own.</p></div><div class="quick-row">${quick("✧", "More ways to wear", "Find combinations you haven't tried.")}${quick("＋", "Smarter additions", "Fill the gaps that matter.")}${quick("♡", "Better buying decisions", "See how new pieces fit your closet.")}</div></section></div>`;
   },
 

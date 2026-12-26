@@ -165,6 +165,23 @@ test("accessories to skip are saved privately and kept out of new outfits", asyn
   assert(r.outfits.length === 1 && r.outfits[0].item_ids.length === 3 && !r.outfits[0].item_ids.includes(bangles));
 });
 
+test("a woman's plan avoids poor pairings and doesn't repeat her jewellery", async () => {
+  const u = await user();
+  s.ai.answer = () => ({ people: [], items: look() });
+  await u.call("analyze-photo", { photo_id: await u.photo() });
+  const [base] = await u.items(), at = { photo_id: base.photo_id, box: base.box };
+  await u.sb.from("items").delete().eq("photo_id", base.photo_id);
+  await u.sb.from("profiles").update({ gender: "Woman", build: "Curvy" }).eq("id", u.id);
+  for (const [category, type, colour] of [["Ethnic Wear", "Kurti", "pink"], ["Bottoms", "Skinny jeans", "blue"], ["Bottoms", "Palazzo trousers", "white"], ["Shoes", "Strappy sandals", "tan"], ["Accessories", "Bangles", "gold"], ["Shirts and Tops", "Crop top", "black"], ["Bottoms", "Maxi skirt", "white"], ["Jackets", "Denim jacket", "blue"]]) {
+    await u.sb.from("items").insert({ ...at, category, type, colour, title: `${colour} ${type}` });
+  }
+  const names = (await u.items()).map((i) => i.type), n = (...x: string[]) => x.map((t) => names.indexOf(t) + 1);
+  s.ai.answer = () => outfits(n("Kurti", "Skinny jeans", "Strappy sandals"), n("Crop top", "Maxi skirt", "Strappy sandals", "Denim jacket"), n("Kurti", "Palazzo trousers", "Strappy sandals", "Bangles"), n("Crop top", "Maxi skirt", "Strappy sandals", "Bangles"));
+  const r = await u.call("suggest", { kind: "occasion", request: "Lunch", days }), got = r.outfits.map((o) => o.item_ids.length).sort();
+  assert(JSON.stringify(s.ai.requests.at(-1).input).includes("Build: Curvy"));
+  assertEquals(got, [3, 4]);                    // both bad pairings refused, and bangles only stay with the kurti
+});
+
 test("an outfit is pictured once, only for its owner, and again after a swap", async () => {
   const u = await user(), other = await user();
   s.ai.answer = () => ({ people: [], items: look() });

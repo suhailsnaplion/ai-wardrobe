@@ -31,6 +31,7 @@ export function coloursIn(text) {
 // ---------- what an item is ----------
 /** The everyday name for a garment, so "Straight-leg trousers" and "Suit trousers" are both just trousers. */
 const NOUNS = [
+  ["salwar suit|anarkali|palazzo suit|sharara|gharara|churidar suit", "salwar suit"], ["sari blouse|saree blouse|choli", "blouse"], ["sari|saree", "sari"], ["lehenga|ghagra", "lehenga"], ["jeggings", "leggings"],
   ["hoodie|hooded sweatshirt", "hoodie"], ["t-shirt|tee|tshirt", "T-shirt"], ["polo", "polo"], ["henley", "henley"], ["sweatshirt", "sweatshirt"], ["sweater|jumper|pullover|cardigan", "knit"], ["tank", "tank top"], ["blouse", "blouse"],
   ["jeans", "jeans"], ["shorts", "shorts"], ["joggers|jogger|sweatpants|trackpants|track pants", "joggers"], ["cargo|cargos", "cargos"], ["skirt", "skirt"], ["leggings", "leggings"], ["chinos|trousers|slacks|pants", "trousers"],
   ["overshirt", "overshirt"], ["waistcoat|vest|gilet", "waistcoat"], ["puffer", "puffer"], ["suit|tuxedo|blazer", "suit jacket"], ["overcoat|trench|coat|parka", "coat"], ["jacket", "jacket"],
@@ -42,7 +43,7 @@ const nounOf = (i) => { const t = `${i.type ?? ""}`; return (NOUNS.find(([w]) =>
 function sortOf(x, type, all) {
   const is = (words) => has(type, words), n = x.noun;
   if (x.slot === "top") {
-    if (x.ethnic) return "kurta";
+    if (x.ethnic) return has(type, "blouse|choli|crop top") ? "choli" : "kurta";
     if (["hoodie", "sweatshirt"].includes(n) || x.hooded) return "sweat";
     if (is("dress shirt|tuxedo shirt|formal shirt")) return "dress shirt";
     if (n === "polo" || n === "henley" || n === "knit") return n;
@@ -52,14 +53,17 @@ function sortOf(x, type, all) {
     return "tee";
   }
   if (x.slot === "bottom") {
+    if (x.lehenga) return "lehenga";
     if (x.ethnic) return "pyjama";
-    if (["shorts", "joggers", "cargos", "leggings"].includes(n)) return "sport";
+    if (n === "leggings") return "leggings";
+    if (["shorts", "joggers", "cargos"].includes(n)) return "sport";
     if (n === "jeans" || x.worn) return "denim";
     if (n === "skirt") return "skirt";
     return has(all, "suit|formal|tailored|tuxedo|dress trousers|dress pants") ? "tailored" : "trousers";
   }
   if (x.slot === "layer") {
     if (x.ethnic) return "nehru";
+    if (is("cardigan|shrug")) return "cardigan";
     if (has(all, "tuxedo|dinner jacket|shawl lapel|shawl-lapel|satin lapel")) return x.vest ? "waistcoat" : "tuxedo";
     if (x.vest) return is("gilet|puffer|padded|quilted|fleece|down") ? "sporty" : "waistcoat";
     if (is("blazer|sport coat|sports coat")) return "blazer";
@@ -70,6 +74,7 @@ function sortOf(x, type, all) {
   }
   if (x.slot === "shoes") {
     if (x.ethnic) return "ethnic shoes";
+    if (is("slide|slides|mules") && x.ornate) return "sandals";          // dressy slip-ons, not pool slides
     if (is("slide|slides|flip flops|flip-flops|slippers|crocs")) return "slides";
     if (n === "sandals") return "sandals";
     if (n === "sneakers" || is("running|sports|canvas")) return "sneakers";
@@ -78,7 +83,7 @@ function sortOf(x, type, all) {
     if (n === "boots") return is("chelsea|dress") ? "dress boots" : "boots";
     return is("heels|heeled|pumps|stiletto|stilettos") ? "heels" : "flats";
   }
-  return x.slot === "whole" ? x.ethnic ? "ethnic set" : "dress" : "";
+  return x.slot !== "whole" ? "" : x.ethnic ? is("sari|saree") ? "sari" : "ethnic set" : is("jumpsuit|dungarees|dungaree|romper|playsuit") ? "jumpsuit" : "dress";
 }
 /** Reads one catalogue item (or a product being considered) into plain facts the rules can use.
     `inSet` means it was photographed as part of an ethnic outfit, so plain "trousers" are really its pyjama. */
@@ -86,13 +91,15 @@ export function read(i, inSet = false) {
   const type = `${i.type ?? ""} ${i.title ?? ""}`, all = `${type} ${i.pattern ?? ""} ${i.fabric ?? ""} ${(i.tags ?? []).join(" ")}`;
   const cols = coloursIn(i.colour).length ? coloursIn(i.colour) : coloursIn(i.title);
   let slot = { "Shirts and Tops": "top", Bottoms: "bottom", Jackets: "layer", Shoes: "shoes", Accessories: "extra", Other: "none", "Ethnic Wear": "top" }[i.category] ?? "none";
-  const ethnic = i.category === "Ethnic Wear" || has(type, "kurta|kurti|sherwani|saree|sari|lehenga|salwar|churidar|dhoti|nehru|bandhgala|anarkali|dupatta|jutti|juttis|mojari|kolhapuri|kolhapuris|ethnic|patiala|palazzo suit");
+  const ethnic = i.category === "Ethnic Wear" || has(type, "kurta|kurti|sherwani|saree|sari|lehenga|salwar|churidar|dhoti|nehru|bandhgala|anarkali|kameez|dupatta|jutti|juttis|mojari|kolhapuri|kolhapuris|ethnic|patiala|palazzo suit");
   if (i.category === "Ethnic Wear") {
-    if (has(type, "saree|sari|lehenga|anarkali|gown|suit set|kurta set|kurta pyjama|kurta pajama|sharara set")) slot = "whole";
+    if (has(type, "blouse|choli")) slot = "top";
+    else if (has(type, "skirt|ghagra")) slot = "bottom";
+    else if (has(type, "saree|sari|lehenga|anarkali|gown|suit|suits|co-ord|kurta set|kurta pyjama|kurta pajama|sharara set|gharara set|dress")) slot = "whole";
     else if (has(type, "churidar|salwar|pyjama|pyjamas|pajama|pajamas|dhoti|patiala|palazzo|palazzos|sharara|pants|trousers|leggings")) slot = "bottom";
     else if (has(type, "nehru|waistcoat|bandi|jacket|shrug")) slot = "layer";
     else if (has(type, "jutti|juttis|mojari|mojaris|kolhapuri|kolhapuris|shoes|sandals|chappal|chappals")) slot = "shoes";
-    else if (has(type, "dupatta|stole|turban|pagri|safa|jewellery|necklace|earrings|bangles")) slot = "extra";
+    else if (has(type, "dupatta|stole|turban|pagri|safa|jewellery|necklace|earrings|bangles|tikka")) slot = "extra";
   } else if (i.category === "Other" && has(type, "dress|gown|jumpsuit|dungarees|dungaree|romper|playsuit|co-ord|coord")) slot = "whole";
   const pyjama = slot === "bottom" && (ethnic || has(type, "pyjama|pyjamas|pajama|pajamas") || (inSet === true && nounOf(i) === "trousers"));
   if (slot === "layer" && has(type, "waistcoat|vest|gilet") && !ethnic) i = { ...i, _vest: true };
@@ -110,6 +117,9 @@ export function read(i, inSet = false) {
   for (const [w, v] of order) if (has(type, w)) { formal = v; break; }
   if (has(all, "graphic|distressed|ripped")) formal = Math.min(formal, 1.7);
 
+  const shiny = has(`${all} ${i.colour}`, "embellished|embroidered|metallic|beaded|jewelled|studded|sequin");
+  if (slot === "shoes" && shiny) formal = Math.max(formal, 3.6);
+
   const plain = !i.pattern || has(i.pattern, "plain|solid|none|unpatterned") || i.pattern === "Plain";
   const loud = !plain && has(all, "graphic|floral|print|printed|animal|leopard|camo|camouflage|tie-dye|abstract|geometric|paisley|embroidered|colour-block|color-block|logo|patchwork|tropical");
   const kind = slot !== "extra" ? null
@@ -118,7 +128,14 @@ export function read(i, inSet = false) {
   // Two pieces with the same `twin` look the same when worn: the same plain white tee photographed four times is one tee.
   const noun = pyjama && nounOf(i) === "trousers" ? "pyjama" : nounOf(i), sleeves = has(type, "sleeveless|tank") ? "none" : has(type, "short-sleeve|short-sleeved|short sleeve|half-sleeve") || noun === "T-shirt" ? "short" : "";
   const twin = !cols.length ? `${i.id}` : [slot, noun, sleeves, cols.map((c) => c.name).join("+"), plain ? "" : `${i.pattern}`.toLowerCase(), loud ? `${i.title}`.toLowerCase() : ""].join("/");
+  // How it is cut. Length and width decide a lot of what women's clothes are worn with.
+  const cutBy = `${type} ${(i.tags ?? []).join(" ")}`, hem = slot === "whole" || noun === "skirt";
+  const brief = has(cutBy, "mini|skater|tennis|knee length|knee-length|above knee|short dress|short skirt") || (has(type, "denim skirt|shirt dress|t-shirt dress") && !has(cutBy, "maxi|midi|long skirt|long dress"));
   const x = {
+    lehenga: ethnic && slot === "bottom" && has(type, "skirt|lehenga|ghagra"), brief, long: hem && !brief, gown: has(type, "gown"), ornate: has(`${all} ${i.colour}`, "ornate|embellished|kundan|temple|traditional|beaded|jhumka|jhumkas|polki|meenakari|studded|stone|oxidised|oxidized|sequin|embroidered"),
+    narrow: has(cutBy, "skinny|slim|slim-fit|slim fit|narrow|tapered|pencil|jeggings"), wide: has(cutBy, "wide|wide-leg|flared|flare|palazzo|palazzos|baggy|loose|culottes"), straight: has(cutBy, "straight|straight-leg|bootcut|mom|boyfriend|relaxed"),
+    loose: has(cutBy, "oversized|loose|loose-fit|boxy|baggy|slouchy"), kurti: has(cutBy, "kurti|short kurta|tunic") && !has(cutBy, "longline|long kurti|long kurta|ankle length|calf length"),
+    gym: has(cutBy, "running|sports|sport|training|trainers|gym|athletic|chunky|basketball|walking"), jean: has(all, "denim|jean|jeans"), leather: has(all, "leather|faux leather|suede"), waist: has(cutBy, "waist|waisted|fitted|wrap|belted|smocked|flared|bodycon|peplum"),
     id: i.id, item: i, noun, sleeves, twin, slot, ethnic: ethnic || pyjama, formal, cols, main: cols[0] ?? { name: "", hue: null, light: 50 }, busy: plain ? 0 : loud ? 2 : 1, kind,
     warm: has(all, "puffer|down|wool|woollen|parka|overcoat|fleece|thermal|quilted|sherpa") ? 3 : has(all, "hoodie|hooded|sweater|jumper|sweatshirt|jacket|blazer|leather|corduroy|flannel|knit") ? 2 : has(all, "shorts|sleeveless|short-sleeve|short-sleeved|linen|tank|slides|sandals|half-sleeve") ? 0 : 1,
     sleeveless: has(type, "sleeveless|tank|waistcoat"), vest: i._vest === true, hooded: has(type, "hoodie|hooded"), open: has(type, "slide|slides|sandals|flip flops|flip-flops|slippers"), short: has(type, "shorts"),
@@ -132,6 +149,22 @@ export function readAll(items) {
   const sets = new Set(items.filter((i) => i.photo_id && read(i).ethnic && ["top", "layer"].includes(read(i).slot)).map((i) => i.photo_id));
   const all = items.map((i) => read(i, sets.has(i.photo_id)));
   for (const x of all) if (x.sort === "waistcoat" && x.item.photo_id) x.jacket = all.find((y) => ["suit", "tuxedo"].includes(y.sort) && y.item.photo_id === x.item.photo_id)?.id;
+  // Anyone who owns these dresses by women's rules. It's read from the clothes, so it works whatever a profile says.
+  const her = items.some((i) => ["Bottoms", "Other", "Ethnic Wear", "Shirts and Tops"].includes(i.category) && has(`${i.type} ${i.title}`, "skirt|dress|kurti|kameez|tunic|sari|saree|lehenga|blouse|choli|salwar|anarkali|jumpsuit|leggings|crop top|camisole|gown") && !has(`${i.type} ${i.title}`, "dress shirt|dress trousers|dress pants"));
+  const near = (x, ok) => x.item.photo_id ? all.find((y) => y !== x && y.item.photo_id === x.item.photo_id && ok(y)) : undefined;
+  for (const x of all) {
+    x.her = her;
+    // A lehenga photographed with its blouse is a skirt that needs that blouse. On its own it's taken as the full set.
+    if (x.sort === "ethnic set" && x.noun === "lehenga" && near(x, (y) => y.slot === "top" && y.ethnic)) Object.assign(x, { slot: "bottom", sort: "lehenga", lehenga: true });
+    // Women wear the same plain trousers with a kurta one day and a shirt the next.
+    if (her && x.sort === "pyjama" && x.item.category === "Bottoms" && !x.embroidered && !has(x.item.type ?? "", "pyjama|pajama|churidar|salwar|palazzo|patiala")) Object.assign(x, { ethnic: false, sort: sortOf({ ...x, ethnic: false }, `${x.item.type} ${x.item.title}`, `${x.item.type} ${x.item.title}`) });
+    // "Top" covers a lot of women's wear that is dressier than a T-shirt.
+    if (her && x.sort === "tee" && x.noun !== "T-shirt" && x.noun !== "tank top") x.sort = "top";
+  }
+  for (const x of all) if (["sari", "lehenga"].includes(x.sort)) {
+    const y = near(x, (q) => q.sort === "choli") ?? (x.sort === "lehenga" ? near(x, (q) => q.sort === "kurta") : undefined);
+    if (y) { x.mate = y.id; y.mate = x.id; }
+  }
   // Someone with a kurta but no pyjama may wear it with ordinary trousers.
   if (!all.some((x) => x.sort === "pyjama")) for (const x of all) if (x.sort === "kurta") x.alone = true;
   return all;
@@ -140,7 +173,9 @@ export function readAll(items) {
 // ---------- how well two pieces go together ----------
 /** -1 clashes, 0 fine, 1 lovely. */
 export function colourMatch(a, b) {
-  const x = a.main, y = b.main;
+  if (a.ethnic && b.ethnic && a.item?.photo_id && a.item.photo_id === b.item?.photo_id) return .7;      // made as one set
+  // Blue jeans and gold shoes go with everything, so they count as neutrals.
+  const as = (p) => (p.sort === "denim" && ["blue", "light blue"].includes(p.main.name)) || (p.slot === "shoes" && p.main.name === "gold") ? { ...p.main, hue: null } : p.main, x = as(a), y = as(b);
   if (!x.name || !y.name) return 0;
   const gap = Math.abs(x.light - y.light);
   if (x.hue === null && y.hue === null) {
@@ -154,7 +189,7 @@ export function colourMatch(a, b) {
   if (x.hue === null || y.hue === null) return gap > 25 ? .8 : .4;                      // a colour with a neutral
   const turn = Math.min(Math.abs(x.hue - y.hue), 360 - Math.abs(x.hue - y.hue));
   if (turn < 15) return gap > 25 ? .65 : .05;                                           // tonal, if far enough apart in depth
-  if (turn < 45) return .3;
+  if (turn < 45) return gap > 20 ? .3 : -.3;                                            // red with rust: close, but not a match
   if (turn > 150) return Math.min(x.light, y.light) < 40 || Math.max(x.light, y.light) > 70 ? .35 : -.3;
   return Math.min(x.light, y.light) < 38 || Math.max(x.light, y.light) > 72 ? -.1 : -.6;
 }
@@ -163,22 +198,25 @@ export function colourMatch(a, b) {
 // These are lists of what IS allowed. Anything not listed is never suggested, however well the colours match.
 const GOES = {
   // jackets: the tops, bottoms and shoes each may be worn with
-  tuxedo: { top: ["dress shirt", "shirt"], bottom: ["tailored"], shoes: ["dress shoes", "loafers", "dress boots", "heels"] },
-  suit: { top: ["dress shirt", "shirt", "high neck"], bottom: ["tailored"], shoes: ["dress shoes", "loafers", "dress boots", "heels"] },
-  waistcoat: { top: ["dress shirt", "shirt"], bottom: ["tailored"], shoes: ["dress shoes", "loafers", "dress boots", "heels"] },
-  blazer: { top: ["dress shirt", "shirt", "high neck", "knit"], bottom: ["tailored", "trousers", "denim", "skirt"], whole: ["dress"], shoes: ["dress shoes", "loafers", "dress boots", "boots", "heels", "flats"] },
+  tuxedo: { top: ["dress shirt", "shirt"], bottom: ["tailored"], whole: [], shoes: ["dress shoes", "loafers", "dress boots", "heels"] },
+  suit: { top: ["dress shirt", "shirt", "high neck"], bottom: ["tailored"], whole: [], shoes: ["dress shoes", "loafers", "dress boots", "heels"] },
+  waistcoat: { top: ["dress shirt", "shirt"], bottom: ["tailored"], whole: [], shoes: ["dress shoes", "loafers", "dress boots", "heels"] },
+  blazer: { top: ["dress shirt", "shirt", "high neck", "knit"], bottom: ["tailored", "trousers", "denim", "skirt"], whole: ["dress", "jumpsuit"], shoes: ["dress shoes", "loafers", "dress boots", "boots", "heels", "flats"] },
   nehru: { top: ["kurta", "dress shirt", "shirt"], bottom: ["pyjama", "tailored"], whole: ["ethnic set"], shoes: ["ethnic shoes", "loafers", "sandals", "dress shoes", "heels"] },
-  coat: { top: ["dress shirt", "shirt", "high neck", "knit", "polo", "henley", "tee", "casual shirt"], bottom: ["tailored", "trousers", "denim", "skirt"], whole: ["dress"], shoes: ["dress shoes", "loafers", "dress boots", "boots", "heels", "flats", "sneakers"] },
-  jacket: { top: ["tee", "sweat", "polo", "henley", "high neck", "knit", "casual shirt", "shirt"], bottom: ["denim", "trousers", "skirt", "sport"], whole: ["dress"], shoes: ["sneakers", "boots", "dress boots", "loafers", "heels", "flats"] },
-  overshirt: { top: ["tee", "sweat", "henley", "high neck"], bottom: ["denim", "trousers", "sport"], shoes: ["sneakers", "boots", "dress boots", "loafers", "flats"] },
-  sporty: { top: ["tee", "sweat", "polo", "henley", "high neck", "knit", "casual shirt", "shirt"], bottom: ["denim", "trousers", "sport"], shoes: ["sneakers", "boots"] },
+  coat: { top: ["dress shirt", "shirt", "high neck", "knit", "polo", "henley", "tee", "casual shirt"], bottom: ["tailored", "trousers", "denim", "skirt", "leggings"], whole: ["dress", "jumpsuit"], shoes: ["dress shoes", "loafers", "dress boots", "boots", "heels", "flats", "sneakers"] },
+  jacket: { top: ["tee", "sweat", "polo", "henley", "high neck", "knit", "casual shirt", "shirt"], bottom: ["denim", "trousers", "skirt", "sport", "leggings"], whole: ["dress", "jumpsuit"], shoes: ["sneakers", "boots", "dress boots", "loafers", "heels", "flats"] },
+  overshirt: { top: ["tee", "sweat", "henley", "high neck"], bottom: ["denim", "trousers", "sport", "leggings"], whole: [], shoes: ["sneakers", "boots", "dress boots", "loafers", "flats"] },
+  sporty: { top: ["tee", "sweat", "polo", "henley", "high neck", "knit", "casual shirt", "shirt"], bottom: ["denim", "trousers", "sport", "leggings"], whole: [], shoes: ["sneakers", "boots"] },
+  cardigan: { top: ["tee", "high neck", "casual shirt", "shirt", "dress shirt", "polo", "henley"], bottom: ["tailored", "trousers", "denim", "skirt", "leggings"], whole: ["dress", "jumpsuit"], shoes: ["sneakers", "loafers", "dress shoes", "dress boots", "boots", "sandals", "heels", "flats"] },
   // bottoms: the tops and shoes each may be worn with
   pyjama: { top: ["kurta"], shoes: ["ethnic shoes", "loafers", "sandals", "heels", "flats"] },
   tailored: { top: ["dress shirt", "shirt", "high neck", "knit"], shoes: ["dress shoes", "loafers", "dress boots", "heels", "flats"] },
   trousers: { top: ["tee", "sweat", "polo", "henley", "high neck", "knit", "casual shirt", "shirt", "dress shirt", "kurta"], shoes: ["sneakers", "loafers", "dress shoes", "dress boots", "boots", "sandals", "heels", "flats", "ethnic shoes"] },
   denim: { top: ["tee", "sweat", "polo", "henley", "high neck", "knit", "casual shirt", "shirt", "kurta"], shoes: ["sneakers", "loafers", "dress boots", "boots", "sandals", "slides", "heels", "flats", "ethnic shoes"] },
   sport: { top: ["tee", "sweat", "polo", "henley", "casual shirt"], shoes: ["sneakers", "slides", "sandals"] },
-  skirt: { top: ["tee", "polo", "henley", "high neck", "knit", "casual shirt", "shirt"], shoes: ["sneakers", "loafers", "boots", "dress boots", "sandals", "heels", "flats"] },
+  leggings: { top: ["tee", "sweat", "knit", "shirt", "casual shirt", "kurta"], shoes: ["sneakers", "boots", "dress boots", "slides", "sandals", "heels", "flats", "ethnic shoes"] },
+  lehenga: { top: ["choli", "kurta"], shoes: ["ethnic shoes", "sandals", "heels", "flats"] },
+  skirt: { top: ["tee", "high neck", "knit", "casual shirt", "shirt"], shoes: ["sneakers", "loafers", "boots", "dress boots", "sandals", "heels", "flats"] },
   // tops: the shoes each may be worn with
   kurta: { shoes: ["ethnic shoes", "loafers", "sandals", "heels", "flats"] },
   tee: { shoes: ["sneakers", "slides", "boots", "dress boots", "sandals", "heels", "flats"] },
@@ -189,9 +227,17 @@ const GOES = {
   "dress shirt": { shoes: ["dress shoes", "loafers", "dress boots", "heels", "flats"] },
   shirt: { shoes: ["sneakers", "dress shoes", "loafers", "boots", "dress boots", "sandals", "heels", "flats"] },
   "ethnic set": { shoes: ["ethnic shoes", "loafers", "sandals", "heels", "flats"] },
+  choli: { bottom: ["lehenga"], whole: ["sari"], shoes: ["ethnic shoes", "sandals", "heels", "flats"] },
+  sari: { shoes: ["ethnic shoes", "sandals", "heels", "flats"] },
+  jumpsuit: { shoes: ["sneakers", "loafers", "boots", "dress boots", "sandals", "heels", "flats"] },
   dress: { shoes: ["sneakers", "loafers", "boots", "dress boots", "sandals", "heels", "flats"] },
 };
-const NAMES = { sweat: "hoodie or sweatshirt", tee: "T-shirt", sport: "shorts or joggers", tailored: "formal trousers", denim: "jeans", pyjama: "kurta pyjama", nehru: "Nehru jacket", sporty: "sporty jacket", suit: "suit jacket" };
+// A woman's "top" goes wherever a T-shirt does, and with tailoring too.
+for (const g of Object.values(GOES)) if (g.top?.includes("tee")) g.top.push("top");
+for (const k of ["tailored", "blazer", "suit"]) GOES[k].top.push("top");
+GOES.top = { shoes: ["sneakers", "slides", "boots", "dress boots", "loafers", "sandals", "heels", "flats"] };
+const NEUTRAL = ["black", "white", "beige", "gold", "grey", "tan"];
+const NAMES = { choli: "sari or lehenga blouse", whole: "dress", sweat: "hoodie or sweatshirt", tee: "T-shirt", sport: "shorts or joggers", tailored: "formal trousers", denim: "jeans", pyjama: "kurta pyjama", nehru: "Nehru jacket", sporty: "sporty jacket", suit: "suit jacket" };
 const say = (x) => NAMES[x.sort] ?? x.sort;
 /** Why two pieces can't be worn together, or null. */
 function pairClash(a, b) {
@@ -203,6 +249,55 @@ function pairClash(a, b) {
   if (a.occasion.length && b.occasion.length && !a.occasion.some((o) => b.occasion.includes(o))) return "mixes pieces for different occasions";
   return null;
 }
+/** How many patterns an outfit shows. An embroidered set is one pattern, and festive shoes are meant to shine with it. */
+function prints(p, least) {
+  const all = p.filter((x) => x.busy >= least && !(x.slot === "shoes" && p.some((y) => y.ethnic && y !== x))), sets = new Set(all.map((x) => (x.ethnic && x.item.photo_id) || x.id));
+  return sets.size;
+}
+/** The pairings women don't wear. Length and cut matter here as much as the kind of garment. */
+function herClash({ top, whole, bottom, shoes, layers }) {
+  const together = (a, b) => Boolean(a.item.photo_id) && a.item.photo_id === b.item.photo_id;
+  if (whole && top && !(whole.sort === "sari" && top.sort === "choli") && whole.sort !== "jumpsuit") return "wears a top with a full-length outfit";
+  if (whole && bottom && !(whole.sort === "ethnic set" && ["pyjama", "leggings"].includes(bottom.sort))) return "wears a bottom with a full-length outfit";
+  if (top?.sort === "choli" && (whole ?? bottom) && (top.mate || (whole ?? bottom).mate) && top.mate !== (whole ?? bottom).id) return "splits a sari or lehenga from its blouse";
+  if (bottom?.sort === "lehenga" && top?.sort === "kurta" && top.mate !== bottom.id) return "wears a lehenga skirt with a kurta";
+
+  // Skirts and dresses
+  if (bottom?.sort === "skirt") {
+    if (layers.some((l) => l.sort === "jacket" && !l.leather)) return "wears a skirt with a denim or casual jacket";
+    if (bottom.long && shoes?.sort === "sneakers") return "wears sneakers with a long skirt";
+    if (bottom.long && top?.loose) return "wears a loose top over a long skirt, which hides the waist";
+    if (shoes?.gym) return "wears sports shoes with a skirt";
+  }
+  if (whole?.sort === "dress") {
+    if (whole.long && shoes?.sort === "sneakers") return "wears sneakers with a long dress";
+    if (shoes?.gym) return "wears sports shoes with a dress";
+    if (whole.gown && layers.some((l) => l.sort !== "coat")) return "wears a casual layer over a gown";
+  }
+  // Leggings aren't trousers: they need a kurta or something long and loose, or to be sportswear.
+  if (bottom?.sort === "leggings" && top && top.sort !== "kurta") {
+    if (!top.loose && !["sweat", "knit"].includes(top.sort) && (shoes && shoes.sort !== "sneakers" || top.sort === "shirt")) return "wears leggings with a short, dressy top";
+    if (["heels", "sandals", "ethnic shoes"].includes(shoes?.sort)) return "wears dressy shoes with leggings";
+  }
+  // Kurtis, kurtas and kameez
+  if (top?.sort === "kurta" && top.her) {
+    if (bottom?.sort === "denim") {
+      if (bottom.narrow || !(bottom.wide || bottom.straight)) return "wears narrow jeans under a kurti";
+      if (!top.kurti || top.embroidered || bottom.worn) return "wears jeans under a long or festive kurta";
+    }
+    if (bottom && !together(top, bottom) && bottom.sort !== "denim") {
+      if (bottom.embroidered && bottom.ethnic) return "takes embroidered trousers from another set";
+      if (!NEUTRAL.includes(bottom.main.name) && bottom.main.name !== top.main.name && (top.embroidered || top.busy || bottom.ethnic)) return "mixes two different kurta sets";
+    }
+    if (bottom?.sort === "tailored" && top.embroidered) return "wears a festive kurta with office trousers";
+    if (["loafers", "dress shoes", "sneakers"].includes(shoes?.sort)) return "wears closed western shoes with a kurta";
+    if (layers.some((l) => l.sort !== "nehru")) return "wears a western jacket over a kurta";
+  }
+  if (whole?.ethnic && whole.sort !== "dress" && whole.item && ["sari", "salwar suit", "lehenga"].includes(whole.noun) && shoes?.sort === "loafers") return "wears closed western shoes with ethnic wear";
+  return null;
+}
+/** Whether a set of pieces covers someone: a top and bottom, or one full-length piece. */
+export const covers = (pieces) => pieces.some((x) => x.slot === "whole") || (pieces.some((x) => x.slot === "top") && pieces.some((x) => x.slot === "bottom"));
 /** Why a set of pieces (from readAll) can't be worn together, or null. */
 export function clash(pieces) {
   const p = pieces.filter((x) => !["extra", "none"].includes(x.slot)), all = (s) => p.filter((x) => x.slot === s);
@@ -227,7 +322,9 @@ export function clash(pieces) {
     if (top?.sleeveless && (top.hooded || tailoring)) return "wears a sleeveless top under a jacket";
     if (layer.sort === "jacket" && bottom?.short) return "wears a jacket with shorts";
   }
-  if (top?.sort === "kurta" && bottom && bottom.sort !== "pyjama") {
+  const why = herClash({ top: inner[0], whole: all("whole")[0], bottom, shoes, layers });
+  if (why) return why;
+  if (top?.sort === "kurta" && bottom && !top.her && bottom.sort !== "pyjama") {
     // A festive kurta stays with its own pyjama; only an everyday one goes with jeans.
     const spare = top.alone && bottom.sort === "trousers";
     if (bottom.worn || (!spare && (top.embroidered || (top.occasion.length && !top.occasion.includes("Casual"))))) return "wears a festive kurta without its pyjama";
@@ -237,7 +334,7 @@ export function clash(pieces) {
   if (top?.sort === "sweat" && bottom?.sort === "trousers" && bottom.occasion.includes("Office")) return "wears a hoodie with office trousers";
   if (bottom?.worn && shoes && ["dress shoes", "loafers"].includes(shoes.sort)) return "wears formal shoes with ripped jeans";
   if (shoes?.sort === "dress shoes" && bottom?.sort === "trousers" && !["shirt", "dress shirt", "high neck", "knit"].includes(top?.sort)) return "wears formal shoes with a casual top";
-  if (p.filter((x) => x.busy === 2).length > 1) return "has two loud patterns";
+  if (prints(p, 2) > 1) return "has two loud patterns";
   return null;
 }
 
@@ -261,15 +358,23 @@ const SEASONS = ["Summer", "Monsoon", "Autumn", "Winter", "Spring"];
 export const fits = (main, o) => ["Date", "Travel"].includes(o) || main.every((x) => !x.occasion.length || x.occasion.includes(o));
 /** Jackets that change what an outfit is, rather than just adding warmth. */
 const DRESSY = ["tuxedo", "suit", "blazer", "waistcoat", "nehru"];
+/** A small nudge towards shapes people with this build often like. It only ever adds, and never rules anything out. */
+function flatter(p, build) {
+  const any = (f) => p.some(f);
+  if (["Curvy", "Plus size"].includes(build)) return (any((x) => x.waist && x.slot !== "shoes") ? 3 : 0) + (any((x) => x.slot === "bottom" && (x.straight || x.wide)) ? 2 : 0);
+  if (build === "Slim") return (any((x) => x.slot === "layer") ? 2 : 0) + (any((x) => x.wide || x.busy) ? 2 : 0);
+  if (["Broad", "Athletic"].includes(build)) return any((x) => x.slot === "bottom" && (x.wide || x.straight)) ? 3 : 0;
+  return 0;
+}
 /** Scores a set of pieces out of 100 and says why. */
-export function score(p) {
+export function score(p, build = "") {
   const main = p.filter((x) => x.slot !== "extra"), top = p.find((x) => x.slot === "top" || x.slot === "whole") ?? p[0], of = (s) => p.find((x) => x.slot === s);
   const pairs = [["top", "bottom", 1.5], ["layer", "top", 1.2], ["layer", "bottom", 1], ["bottom", "shoes", .8], ["whole", "shoes", 1.2], ["whole", "layer", 1.2], ["top", "shoes", .3], ["layer", "shoes", .3]];
   let sum = 0, weight = 0, worst = 1;
   for (const [a, b, w] of pairs) if (of(a) && of(b)) { const m = colourMatch(of(a), of(b)); sum += m * w; weight += w; if (w >= 1) worst = Math.min(worst, m); }
   const colour = weight ? sum / weight : .4, forms = main.map((x) => x.formal), formal = forms.reduce((a, b) => a + b, 0) / forms.length;
   const spread = Math.max(...forms) - Math.min(...forms), bright = main.filter((x) => x.main.hue !== null).map((x) => x.main.name), many = new Set(bright).size;
-  const loud = main.filter((x) => x.busy).length, warm = main.map((x) => x.warm);
+  const loud = prints(main, 1), warm = main.map((x) => x.warm);
   let s = 66 + colour * 20 + Math.min(0, worst) * 14 + (1.1 - spread) * 7 - Math.max(0, many - 2) * 8 - Math.max(0, loud - 1) * 9;
   if (loud === 1) s += 2;
   const shared = SEASONS.filter((x) => main.every((q) => !q.season.length || q.season.includes(x)));
@@ -279,6 +384,15 @@ export function score(p) {
   // A suit, or a kurta with its jacket and pyjama, that was photographed together is known to work.
   const dressy = p.find((x) => DRESSY.includes(x.sort)), set = dressy?.item.photo_id && of("bottom")?.item.photo_id === dressy.item.photo_id;
   if (set) s += 12;
+  // Clothes someone wore together in their own photo are a pairing they already chose.
+  else if (of("top") && of("bottom") && of("top").item.photo_id && of("top").item.photo_id === of("bottom").item.photo_id) s += of("top").ethnic ? 18 : 8;
+  if (of("whole")?.ethnic && of("top")) s += 6;
+  if (of("top")?.her) {
+    if (of("top").loose && of("bottom")?.wide && !of("top").ethnic) s -= 14;                       // loose on loose has no shape
+    if (of("bottom")?.sort === "skirt" && (of("top").sort === "top" || of("top").waist)) s += 3;     // a neat top is what a skirt wants
+  }
+  if (of("layer")?.jean && of("bottom")?.sort === "denim") s -= 8;
+  s += flatter(p, build);
   const suits = occasions(main, formal, top), best = OCCASIONS.filter((o) => suits[o] >= .55 && fits(main, o)).sort((a, b) => suits[b] - suits[a]).slice(0, 3);
   return {
     score: Math.max(5, Math.min(98, Math.round(s))), formal, colour, spread, loud, season: shared.length ? shared : [], suits,
@@ -307,7 +421,7 @@ export const keyOf = (ids) => [...ids].sort().join("|");
 export const GOOD = 75;       // below this, two people would probably disagree about the outfit
 
 /** Builds every wearable combination from a list of items. With `must`, only those that use that item. */
-export function combine(items, { must = null, min = GOOD } = {}) {
+export function combine(items, { must = null, min = GOOD, build = "" } = {}) {
   const all = readAll(items), by = (s) => all.filter((x) => x.slot === s), shoes = by("shoes"), out = [], seen = new Set();
   // A waistcoat that came with a suit is only worn with that suit, as a three-piece.
   const layers = by("layer").filter((x) => !x.jacket).map((x) => [x, ...by("layer").filter((v) => v.jacket === x.id).slice(0, 1)]);
@@ -317,7 +431,8 @@ export function combine(items, { must = null, min = GOOD } = {}) {
   const keep = (list, slot) => need?.slot === slot ? [need] : list;
   const bases = [
     ...keep(by("top"), "top").flatMap((t) => need?.slot === "whole" ? [] : keep(by("bottom"), "bottom").map((b) => [t, b])),
-    ...(need && ["top", "bottom"].includes(need.slot) ? [] : keep(by("whole"), "whole").map((w) => [w])),
+    // A sari is worn with the blouse it was photographed with.
+    ...(need?.slot === "bottom" ? [] : keep(by("whole"), "whole").filter((w) => need?.slot !== "top" || w.mate === need.id).map((w) => [w, ...all.filter((x) => x.id === w.mate)])),
   ];
   for (const base of bases) {
     if (clash(base)) continue;
@@ -327,7 +442,7 @@ export function combine(items, { must = null, min = GOOD } = {}) {
       for (const l of need?.slot === "layer" ? layers.filter((g) => g.some((x) => x.id === need.id)) : [[], ...layers]) {
         const p = [...worn, ...l];
         if (l.length && clash(p)) continue;
-        const r = score(p);
+        const r = score(p, build);
         if (r.score < min) continue;
         const ids = p.map((x) => x.id), key = keyOf(ids);
         if (seen.has(key)) continue;
@@ -377,23 +492,41 @@ export function unwanted(i, styles, avoid) {
   const kind = accessoryKind(i), text = `${i.type} ${i.title} ${(i.tags ?? []).join(" ")}`.toLowerCase();
   return avoid.some((a) => (KINDS[a.what] ? a.what === kind : text.includes(a.what.toLowerCase().replace(/s$/, ""))) && (!a.styles?.length || a.styles.some((s) => styles.includes(s))));
 }
-/** Adds up to two finishing touches the person already owns. They never change which combination it is. */
-export function finish(combo, items, avoid = []) {
+/** A steady "random" number from 0 to 1, so the same outfit always gets the same finishing touches. */
+const chance = (text) => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h ^= h >>> 15; h = Math.imul(h, 2246822507); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+/** How well an accessory suits an outfit. 0 means it doesn't belong there. `x` and `parts` are from readAll. */
+export function suitsExtra(x, parts) {
+  const main = parts.filter((q) => q.slot !== "extra"), of = (s) => main.find((q) => q.slot === s), formal = main.reduce((a, q) => a + q.formal, 0) / (main.length || 1);
+  const ethnic = main.some((q) => q.ethnic && ["top", "whole", "bottom"].includes(q.slot)), her = main.some((q) => q.her), rich = main.some((q) => q.embroidered || q.ornate || ["sari", "lehenga"].includes(q.sort));
+  const words = `${x.item.type} ${x.item.title}`, kind = accessoryKind(x.item), own = x.item.photo_id && main.some((q) => q.item.photo_id === x.item.photo_id) ? .8 : 0;
+  if (main.some((q) => q.occasion.length && x.occasion.length && !q.occasion.some((o) => x.occasion.includes(o)))) return 0;
+  if (x.kind === "belt") return of("whole") || of("top")?.loose || ethnic || formal < 2.4 ? 0 : 2 + (x.main.name === of("shoes")?.main.name ? 1.5 : 0);
+  if (x.kind === "watch") return (formal >= 3.8 && has(words, "smartwatch")) || (her && rich) ? 0 : 2.2 - Math.abs(x.formal - formal) * .6;
+  if (x.kind === "tie") return main.some((q) => (has(words, "bow") ? ["tuxedo"] : ["suit", "blazer"]).includes(q.sort)) && !ethnic ? 2.6 : 0;
+  if (x.kind === "sunglasses") return formal < 3 && !ethnic && !main.every((q) => q.season.length && q.season.every((s) => s === "Winter")) ? 1.6 : 0;
+  if (x.kind === "hat") return formal < 2.2 && !ethnic ? 1.1 : 0;
+  // Bangles and heavy traditional jewellery belong with ethnic wear, not with jeans or a T-shirt.
+  if (kind === "Bangles and bracelets" && has(words, "bangle|bangles|kada|kadas")) return ethnic ? 1.7 + own : 0;
+  if (x.kind === "jewellery") return x.ornate && !ethnic ? 0 : (ethnic && rich && !x.ornate ? 1.1 : 1.7) + own;
+  if (x.kind === "bag") return has(words, "backpack") && (ethnic || formal > 3) ? 0 : x.ornate && !(ethnic || formal > 3.4) ? 0 : 1.7 + own;
+  if (x.kind === "scarf") return has(words, "dupatta") ? (ethnic ? own * 3 : 0) : of("layer") && !ethnic ? 1.5 + own : 0;
+  return own && ethnic ? 1.2 : 0;
+}
+/** Adds up to two finishing touches the person already owns. They never change which combination it is.
+    Different outfits get different ones, and some get none, so the same bangles don't turn up everywhere. */
+export function finish(combo, items, avoid = [], { vary = true } = {}) {
   const styles = avoid.length ? stylesOf(combo.parts.map((x) => x.item), combo.occasions) : [];
-  const extras = readAll(items).filter((x) => x.slot === "extra" && !unwanted(x.item, styles, avoid) && !combo.parts.some((q) => q.occasion.length && x.occasion.length && !q.occasion.some((o) => x.occasion.includes(o)))), leather = combo.parts.find((x) => x.slot === "shoes")?.main.name, picks = [];
-  const ethnic = combo.parts.some((x) => x.ethnic), topless = combo.parts.some((x) => x.slot === "whole");
-  const rate = (x) => {
-    if (x.kind === "belt") return topless || ethnic || combo.formal < 2.4 ? 0 : 2 + (x.main.name === leather ? 1.5 : 0);
-    if (x.kind === "watch" && combo.formal >= 3.8 && has(`${x.item.type} ${x.item.title}`, "smartwatch")) return 0;
-    if (x.kind === "watch") return 2.2 - Math.abs(x.formal - combo.formal) * .6;
-    if (x.kind === "tie") return combo.parts.some((q) => (has(`${x.item.type} ${x.item.title}`, "bow") ? ["tuxedo"] : ["suit", "blazer"]).includes(q.sort)) && !ethnic ? 2.6 : 0;
-    if (x.kind === "sunglasses") return combo.formal < 3 && !combo.season.every((s) => s === "Winter") ? 1.6 : 0;
-    if (x.kind === "bag" || x.kind === "jewellery" || x.kind === "scarf") return 1.2;
-    return x.kind === "hat" && combo.formal < 2.2 ? 1.1 : 0;
-  };
-  for (const x of extras.map((e) => [rate(e), e]).filter(([r]) => r > 1).sort((a, b) => b[0] - a[0] || (a[1].id < b[1].id ? -1 : 1))) {
-    if (picks.length < (combo.parts.length > 4 ? 1 : 2) && !picks.some((q) => q.kind === x[1].kind)) picks.push(x[1]);
-  }
+  const rich = combo.parts.some((x) => x.ethnic && x.festive && x.her), most = combo.parts.length > 4 ? 1 : 2, picks = [], taken = new Set();
+  const rated = readAll(items).filter((x) => x.slot === "extra" && !unwanted(x.item, styles, avoid)).map((x) => [suitsExtra(x, combo.parts), x]).filter(([v]) => v > 1);
+  // Each kind gets one try, however many of it someone owns: which one is worn changes from outfit to outfit.
+  const groups = new Map();
+  for (const [v, x] of rated) { const k = accessoryKind(x.item) || x.kind; groups.set(k, [...groups.get(k) ?? [], [v + (vary ? chance(combo.key + x.id) * 1.2 : 0), x]]); }
+  const best = [...groups].map(([k, list]) => {
+    const [v, x] = list.reduce((a, b) => (b[0] > a[0] || (b[0] === a[0] && b[1].id < a[1].id) ? b : a)), different = new Set(list.map(([, q]) => q.twin)).size;
+    // Something someone owns only one or two of comes out now and then, not every time.
+    return { x, v: v + (vary ? chance(`${k}/${combo.key}`) * 2 : 0), skip: vary && !["belt", "tie"].includes(x.kind) && chance(`${combo.key}/${k}`) > (rich ? .75 : Math.min(.6, .22 + different * .1)) };
+  }).filter((q) => !q.skip).sort((a, b) => b.v - a.v || (a.x.id < b.x.id ? -1 : 1));
+  for (const { x } of best) if (picks.length < most && !taken.has(x.kind === "jewellery" && !rich ? "jewellery" : accessoryKind(x.item) || x.kind)) { picks.push(x); taken.add(x.kind === "jewellery" && !rich ? "jewellery" : accessoryKind(x.item) || x.kind); }
   return picks.map((x) => x.id);
 }
 
@@ -439,7 +572,7 @@ export function worth(items, piece, min = 74) {
   const it = { ...piece, id: piece.id ?? "new" }, me = read(it);
   if (me.slot === "extra") {
     // An accessory finishes outfits rather than making new ones.
-    const base = looks(combine(items, { min: 78 })).filter((c) => finish(c, [it]).length);
+    const base = looks(combine(items, { min: 78 })).filter((c) => finish(c, [it], [], { vary: false }).length);
     return { combos: base.map((c) => ({ ...c, ids: [...c.ids, it.id], parts: [...c.parts, me], key: keyOf([...c.ids, it.id]) })), goesWith: [...new Set(base.flatMap((c) => c.ids))], accessory: true, me };
   }
   const all = combine([...items, it], { must: it.id, min });

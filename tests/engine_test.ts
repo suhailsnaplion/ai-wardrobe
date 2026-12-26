@@ -38,7 +38,7 @@ Deno.test("occasions and finishing touches make sense", () => {
   const best = (...x: any[]) => made.find((c: any) => c.ids.length === x.length && x.every((i) => c.ids.includes(i.id))) as any;
   assert(best(kurta, churidar, jutti).occasions.includes("Festive"));
   assert(best(white, black, oxford).occasions.includes("Office") && !best(tee, jeans, trainers).occasions.includes("Office"));
-  assertEquals(new Set(finish(best(white, black, oxford), all)), new Set([belt.id, watch.id]));
+  assertEquals(new Set(finish(best(white, black, oxford), all, [], { vary: false })), new Set([belt.id, watch.id]));
   assert(!finish(best(kurta, churidar, jutti), all).includes(belt.id));
 });
 Deno.test("the first page is varied and learns from dislikes", () => {
@@ -109,7 +109,7 @@ Deno.test("clothes from different dress codes are never combined", () => {
 });
 
 Deno.test("accessories someone doesn't want are left out, everywhere or only in some styles", () => {
-  const A = "Accessories", bangles = it(A, "Bangles", "gold", { title: "Gold-tone bangles" }), watch = it(A, "Wristwatch", "silver"), brooch = it(A, "Brooch", "gold", { title: "Leaf brooch" });
+  const A = "Accessories", bangles = it(A, "Bangles", "gold", { title: "Gold-tone bangles" }), watch = it(A, "Wristwatch", "silver"), brooch = it(A, "Brooch", "gold", { title: "Leaf brooch" }), bracelet = it(A, "Bracelet", "gold"), every = { vary: false };
   assertEquals([bangles, watch, brooch].map(accessoryKind), ["Bangles and bracelets", "Watches", ""]);
   assertEquals(accessoryKind(it(A, "Scarf", "red", { title: "Tie-dye scarf" })), "Scarves and stoles");
   const never = [{ what: "Bangles and bracelets", styles: [] }], festive = [{ what: "Bangles and bracelets", styles: ["Festive"] }];
@@ -117,7 +117,41 @@ Deno.test("accessories someone doesn't want are left out, everywhere or only in 
   assert(unwanted(bangles, ["Festive", "Party"], festive) && !unwanted(bangles, ["Casual"], festive));
   assert(unwanted(brooch, [], [{ what: "brooches".slice(0, 6), styles: [] }]));
   assertEquals(stylesOf([it(E, "Kurta", "white")], ["Diwali party"]), ["Party", "Festive", "Ethnic"]);
-  const clothes = [it(T, "Shirt", "white"), it(B, "Chinos", "navy"), it(S, "Loafers", "brown"), watch, bangles], [c] = combine(clothes, { min: 0 }) as any[];
-  assert(finish(c, clothes).includes(bangles.id) && finish(c, clothes).includes(watch.id));
-  assertEquals(finish(c, clothes, [...never, { what: "Watches", styles: [] }]), []);
+  const clothes = [it(T, "Shirt", "white"), it(B, "Chinos", "navy"), it(S, "Loafers", "brown"), watch, bracelet], [c] = combine(clothes, { min: 0 }) as any[];
+  assert(finish(c, clothes, [], every).includes(bracelet.id) && finish(c, clothes, [], every).includes(watch.id));
+  assert(!finish(c, [...clothes, bangles], [], every).includes(bangles.id));       // bangles are for ethnic wear
+  assertEquals(finish(c, clothes, [...never, { what: "Watches", styles: [] }], every), []);
+});
+
+Deno.test("women's outfits follow how women really dress", () => {
+  const D = "Other", own = (p: string, o = {}) => ({ photo_id: p, ...o });
+  const kurti = it(E, "Kurti", "pink", { pattern: "Floral", tags: ["short kurti"] }), long = it(E, "Kurta", "teal", { tags: ["longline"] });
+  const kameez = it(E, "Kameez", "purple", own("a", { pattern: "Embroidered" })), salwar = it(E, "Trousers", "purple", own("a", { pattern: "Embroidered" })), other = it(E, "Kameez", "olive", own("b", { pattern: "Embroidered" })), otherLow = it(E, "Trousers", "olive", own("b"));
+  const lehenga = it(E, "Lehenga skirt", "red", own("c", { pattern: "Embroidered" })), choli = it(E, "Blouse", "red", own("c", { pattern: "Embroidered" })), sari = it(E, "Sari", "blue", own("d")), sariBlouse = it(E, "Sari blouse", "blue", own("d"));
+  const crop = it(T, "Crop top", "white"), big = it(T, "Oversized shirt", "white", { tags: ["oversized"] }), tee = it(T, "T-shirt", "black");
+  const maxi = it(B, "Maxi skirt", "rust"), mini = it(B, "Denim mini skirt", "blue"), skinny = it(B, "Skinny jeans", "blue"), wideJeans = it(B, "Wide-leg jeans", "blue"), plainJeans = it(B, "Jeans", "blue"), leggings = it(B, "Leggings", "black"), palazzo = it(B, "Wide-leg trousers", "black");
+  const maxiDress = it(D, "Maxi dress", "white"), miniDress = it(D, "Mini dress", "black"), denimJacket = it(J, "Denim jacket", "blue"), cardigan = it(J, "Cardigan", "beige");
+  const kicks = it(S, "Low-top sneakers", "white"), runners = it(S, "Running shoes", "white"), sandal = it(S, "Strappy sandals", "tan"), jutti = it(S, "Juttis", "gold"), loafer = it(S, "Loafers", "black");
+  const every = [kurti, long, kameez, salwar, other, otherLow, lehenga, choli, sari, sariBlouse, crop, big, tee, maxi, mini, skinny, wideJeans, plainJeans, leggings, palazzo, maxiDress, miniDress, denimJacket, cardigan, kicks, runners, sandal, jutti, loafer];
+  const known = readAll(every), why = (...x: any[]) => clash(x.map((i) => known.find((k: any) => k.id === i.id)));
+  for (const bad of [[kurti, skinny, sandal], [kurti, plainJeans, sandal], [long, wideJeans, sandal], [kameez, wideJeans, jutti], [kurti, palazzo, kicks], [kurti, palazzo, loafer], [kameez, otherLow, jutti], [other, salwar, jutti],
+    [crop, maxi, sandal, denimJacket], [crop, mini, kicks, denimJacket], [crop, maxi, kicks], [big, maxi, sandal], [crop, mini, runners], [maxiDress, kicks], [maxiDress, runners], [miniDress, runners], [crop, leggings, sandal],
+    [choli, palazzo, jutti], [choli, maxi, sandal], [crop, lehenga, jutti], [choli, sari, jutti], [sariBlouse, lehenga, jutti], [kameez, lehenga, jutti], [tee, maxiDress, sandal]]) {
+    assert(why(...bad), bad.map((x) => x.title).join(" + "));
+  }
+  for (const good of [[kurti, wideJeans, sandal], [kurti, leggings, jutti], [kurti, palazzo, sandal], [long, leggings, jutti], [kameez, salwar, jutti], [choli, lehenga, jutti], [sari, sariBlouse, jutti], [crop, maxi, sandal, cardigan], [crop, mini, kicks], [tee, plainJeans, kicks, denimJacket], [maxiDress, sandal], [miniDress, kicks, denimJacket], [tee, leggings, kicks]]) {
+    assertEquals(why(...good), null, good.map((x) => x.title).join(" + "));
+  }
+  const list = combine(every) as any[];
+  for (const c of list) assertEquals(clash(c.parts), null);
+  assert(list.some((c) => [lehenga, choli].every((x) => c.ids.includes(x.id))) && list.some((c) => [sari, sariBlouse].every((x) => c.ids.includes(x.id))) && !list.some((c) => c.ids.includes(sari.id) && !c.ids.includes(sariBlouse.id)));
+  assert(clash(readAll([it(E, "Kurta", "white"), it(B, "Slim jeans", "blue"), jutti])) === null);       // a man's short kurta with jeans is normal
+});
+
+Deno.test("the same accessory doesn't turn up in every outfit", () => {
+  const tops = ["white", "navy", "pink", "olive", "black", "light blue"].map((c) => it(T, "Shirt", c)), lows = ["black", "beige", "grey", "navy"].map((c) => it(B, "Trousers", c)), feet = ["white", "brown"].map((c) => it(S, "Loafers", c));
+  const ring = it(A, "Ring", "gold"), watch = it(A, "Wristwatch", "silver"), bag = it(A, "Handbag", "black"), clothes = [...tops, ...lows, ...feet, ring, watch, bag], list = looks(combine(clothes)) as any[];
+  assert(list.length >= 15);
+  for (const x of [ring, watch, bag]) { const n = list.filter((c) => finish(c, clothes).includes(x.id)).length / list.length; assert(n > 0 && n < .6, `${x.title}: ${n}`); }
+  assertEquals(finish(list[0], clothes), finish(list[0], clothes));
 });

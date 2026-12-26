@@ -1,7 +1,7 @@
-import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261226c";
-import { avoidPicker, callIt, doubles, eta, gendered, hasLook, iso, lookEta, mine, modals, outfitStyles, pieces, plenty, views, waitingPhotos, wearable } from "./views.js?v=20261226c";
-import { unwanted } from "./engine.js?v=20261226c";
-import { freshStyle, styleActions, styleViews } from "./style.js?v=20261226c";
+import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261226d";
+import { avoidPicker, callIt, doubles, eta, gendered, hasLook, iso, lookEta, mine, modals, outfitStyles, pieces, plenty, views, waitingPhotos, wearable } from "./views.js?v=20261226d";
+import { unwanted } from "./engine.js?v=20261226d";
+import { freshStyle, styleActions, styleViews } from "./style.js?v=20261226d";
 
 Object.assign(views, styleViews);
 const $ = (q) => document.querySelector(q);
@@ -408,7 +408,7 @@ async function tidyPlans() {
 }
 /** Redraws only the accessory choices, so nothing else typed on the page is lost. */
 function redrawAvoid(focus) {
-  $("#avoid").outerHTML = avoidPicker(S.profile);
+  $("#avoid").outerHTML = avoidPicker(S.profile, S.screen !== "onboarding");
   $(focus)?.focus({ preventScroll: true });
 }
 

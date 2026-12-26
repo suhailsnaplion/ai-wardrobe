@@ -1,7 +1,7 @@
 // The screens. Each returns HTML; every piece of user or AI text goes through esc().
-import { shopLink } from "./api.js?v=20261226c";
-import { accessoryKind, ACCESSORIES, clash, readAll, LEAST, read, stock as counted, STYLES, stylesOf } from "./engine.js?v=20261226c";
-import { arrange } from "./garments.js?v=20261226c";
+import { shopLink } from "./api.js?v=20261226d";
+import { accessoryKind, ACCESSORIES, clash, readAll, LEAST, read, stock as counted, STYLES, stylesOf } from "./engine.js?v=20261226d";
+import { arrange } from "./garments.js?v=20261226d";
 
 export const CATS = ["Shirts and Tops", "Bottoms", "Jackets", "Shoes", "Accessories", "Ethnic Wear", "Other"];
 export const SEASONS = ["Summer", "Monsoon", "Autumn", "Winter", "Spring"];
@@ -102,10 +102,18 @@ const secondsLeft = (S) => {
   return Math.max(S.toUpload * up + (S.toUpload ? each : 0), all * each - spent);
 };
 export const eta = (S) => { const s = secondsLeft(S); return s < 4 ? "Almost done" : s < 55 ? `About ${Math.ceil(s / 5) * 5} seconds left` : s < 90 ? "About a minute left" : `About ${Math.round(s / 60)} minutes left`; };
+const isReading = (p) => ["uploaded", "analysing"].includes(p.status);
+/** The photos being worked on now, each showing whether it's done. */
+const strip = (S) => {
+  const done = S.photos.filter((p) => !isReading(p)), recent = new Set(S.jobDone ? done.slice(-S.jobDone) : []);
+  const now = S.photos.filter((p) => isReading(p) || recent.has(p)), shown = now.slice(0, 11), rest = now.length - shown.length + S.toUpload;
+  const state = (p) => p.status === "done" ? ["ok", "✓", "done"] : p.status === "failed" ? ["bad", "!", "couldn't be read"] : p.status === "analysing" ? ["now", busy(""), "being read"] : ["", "", "waiting"];
+  return `<ul class="strip" aria-label="Your photos">${shown.map((p) => { const [kind, mark, said] = state(p); return `<li class="${kind}"><img src="${esc(S.urls[p.id])}" alt="${esc(p.name)}, ${said}">${mark ? `<b aria-hidden="true">${mark}</b>` : ""}</li>`; }).join("")}${rest ? `<li class="rest">+${rest}</li>` : ""}</ul>`;
+};
 /** How far along the uploading and reading is, and roughly how long is left. */
 const reading = (S) => {
   const left = S.photos.filter((p) => ["uploaded", "analysing"].includes(p.status)).length + S.toUpload, all = S.jobDone + left;
-  return left ? `<div class="reading" role="status"><div class="row"><strong>${busy(S.toUpload ? "Uploading and reading your photos" : "Finding the clothes in your photos")}</strong><b class="eta" data-eta="photos">${eta(S)}</b></div><div class="progress" role="progressbar" aria-label="Photos done" aria-valuemin="0" aria-valuemax="${all}" aria-valuenow="${S.jobDone}"><span style="width:${Math.max(4, S.jobDone * 100 / all)}%"></span></div><p class="muted">${S.jobDone} of ${all} ${all === 1 ? "photo" : "photos"} done. We look at every piece closely, so this takes a little while.</p>${S.toUpload ? `<p class="leave"><b>Keep this page open while your photos upload.</b> After that you can leave, and we'll carry on without you.</p>` : `<p class="leave"><b>You don't have to wait here.</b> Close this page if you like. We'll carry on, and your clothes will be here when you come back.</p>`}</div>` : "";
+  return left ? `<div class="reading" role="status"><div class="row"><strong>${busy(S.toUpload ? "Uploading and reading your photos" : "Finding the clothes in your photos")}</strong><b class="eta" data-eta="photos">${eta(S)}</b></div><div class="progress" role="progressbar" aria-label="Photos done" aria-valuemin="0" aria-valuemax="${all}" aria-valuenow="${S.jobDone}"><span style="width:${Math.max(4, S.jobDone * 100 / all)}%"></span></div>${strip(S)}<p class="muted">${S.jobDone} of ${all} ${all === 1 ? "photo" : "photos"} done.</p>${S.toUpload ? `<p class="leave"><b>Keep this page open while your photos upload.</b> After that you can leave, and we'll carry on without you.</p>` : `<p class="leave"><b>You don't have to wait here.</b> Close this page if you like. We'll carry on, and your clothes will be here when you come back.</p>`}</div>` : "";
 };
 /** The bar that stays at the top while setting up, so the next step never has to be scrolled to. */
 const stepBar = (n, left, right) => `<div class="step-bar">${left}<div class="step-now"><span>Step ${n} of 4</span><div class="progress" aria-hidden="true"><span style="width:${n * 25}%"></span></div></div>${right}</div>`;
@@ -187,10 +195,10 @@ export const views = {
     const P = S.profile, n = S.photos.length;
     const content = [
       () => `<h1>Let's get to know you.</h1><p class="lead">A few details help us make recommendations that feel like you.</p>${profileFields(S)}`,
-      () => `<h1>What's your vibe?</h1><p class="lead">Choose a few colours and style directions you naturally gravitate towards.</p>${prefs(P)}${avoidPicker(P)}`,
-      () => `<h1>Drop your wardrobe.</h1><p class="lead">Start with ${TARGET} photos of yourself in ${TARGET} different outfits. That can be all we need to begin styling you.</p><div><div class="row"><strong>${n} of ${TARGET} photos added</strong><span class="muted">${Math.min(100, n * 100 / TARGET)}%</span></div><div class="progress"><span style="width:${Math.min(100, n * 100 / TARGET)}%"></span></div>${n > 0 && n < TARGET ? `<button class="small-link" data-action="next">Add the rest later</button>` : ""}${questions(S)}${uploader(S)}${photoTiles(S)}</div>`,
+      () => `<h1>What's your vibe?</h1><p class="lead">Choose a few colours and style directions you naturally gravitate towards.</p>${prefs(P)}${avoidPicker(P, false)}`,
+      () => `${addPhotos(S, TARGET)}${n > 0 && n < TARGET ? `<button class="small-link" data-action="next">Add the rest later</button>` : ""}${photoTiles(S)}`,
     ][S.step - 1]();
-    return `${stepBar(S.step, `<button class="btn light" data-action="back" ${S.step === 1 ? "disabled" : ""}>Back</button>`, `<button class="btn primary" data-action="next" ${S.step === 3 && n < TARGET ? "disabled" : ""}>Continue →</button>`)}${err(S)}${content}`;
+    return `${stepBar(S.step, `<button class="btn light" data-action="back" ${S.step === 1 ? "disabled" : ""}>Back</button>`, S.step === 3 && n < TARGET ? `<button class="btn light" disabled>Continue →</button>` : `<button class="btn primary" data-action="next">Continue →</button>`)}${err(S)}${content}`;
   },
 
   closet: (S) => {
@@ -244,7 +252,7 @@ ${enough ? views.insights(S) : ""}`;
     return `<div class="eyebrow">${first.kind === "plan" ? "Your style plan" : "Your occasion edit"}</div><h1>${list.length} ${list.length === 1 ? "way" : "ways"} to wear it.</h1><p class="lead">${first.request ? `For: “${esc(first.request)}” ` : ""}Every suggestion uses pieces from your closet.</p>${S.note ? `<p class="flag">${esc(S.note)}</p>` : ""}<div class="three-col">${list.map((o, i) => outfit(S, o, `${i + 1} / ${list.length}`)).join("")}</div>`;
   },
 
-  add: (S) => `<div class="row wrap"><div><div class="eyebrow">Add a piece</div><h1>Make room for something new.</h1></div>${S.photos.length ? `<button class="btn light" data-go="wardrobe">See my catalogue →</button>` : ""}</div>${uploader(S)}${err(S)}${questions(S)}${photoTiles(S)}${plenty(S) ? "" : minimum(S, false)}`,
+  add: (S) => `${addPhotos(S)}${err(S)}${S.photos.length ? `<div class="section-heading"><h2>Your photos</h2><button class="text-action" data-go="wardrobe">See my catalogue →</button></div>` : ""}${photoTiles(S)}${plenty(S) ? "" : minimum(S, false)}`,
 
   saved: (S) => {
     const s = S.outfits.filter((o) => o.saved);
@@ -261,23 +269,36 @@ const profileFields = (S) => {
 const prefs = (P) => `<h3 style="margin-top:20px">Colours</h3><div class="chips">${chips(PREF_COLOURS, P.colours, 'data-toggle="colours"')}</div><h3>Style</h3><div class="chips">${chips(PREF_STYLES, P.styles, 'data-toggle="styles"')}</div>`;
 
 const shortKind = (k) => k.toLowerCase();
-/** Accessories to leave out, everywhere or only in some styles. Kept in the profile and followed by every suggestion. */
-export const avoidPicker = (P) => {
+/** Accessories to leave out. Kept in the profile and followed by every suggestion.
+    Setting up only asks for a tap. Naming others, and skipping one only in some styles, wait in Account settings. */
+export const avoidPicker = (P, full = true) => {
   const own = P.avoid.filter((a) => !ACCESSORIES.includes(a.what)).map((a) => a.what);
-  return `<section id="avoid" class="avoid" aria-label="Accessories to skip"><h3>Accessories you don't want <small>(optional)</small></h3><p class="muted">Tap anything we should leave out of your outfits.</p><div class="chips">${[...ACCESSORIES, ...own].map((k) => { const on = P.avoid.some((a) => a.what === k); return `<button type="button" class="chip ${on ? "active" : ""}" aria-pressed="${on}" data-avoid="${esc(k)}">${on ? "✕ " : ""}${esc(k)}</button>`; }).join("")}</div>
+  return `<section id="avoid" class="avoid" aria-label="Accessories to skip"><h3>Accessories you don't want <small>(optional)</small></h3><p class="muted">Tap anything we should leave out of your outfits.${full ? "" : " You can change this any time in Account settings."}</p><div class="chips">${[...ACCESSORIES, ...own].map((k) => { const on = P.avoid.some((a) => a.what === k); return `<button type="button" class="chip ${on ? "active" : ""}" aria-pressed="${on}" data-avoid="${esc(k)}">${on ? "✕ " : ""}${esc(k)}</button>`; }).join("")}</div>${full ? `
 <div class="avoid-own"><input id="avoid-own" maxlength="30" aria-label="Another accessory to skip" placeholder="Something else, e.g. brooch"><button type="button" class="btn light" data-avoid-add="1">Add</button></div>
-${P.avoid.map((a) => `<div class="avoid-row"><strong>Skip ${esc(shortKind(a.what))} in</strong><div class="chips"><button type="button" class="chip ${a.styles.length ? "" : "active"}" aria-pressed="${!a.styles.length}" data-avoid-style="" data-what="${esc(a.what)}">Every outfit</button>${STYLES.map((s) => `<button type="button" class="chip ${a.styles.includes(s) ? "active" : ""}" aria-pressed="${a.styles.includes(s)}" data-avoid-style="${s}" data-what="${esc(a.what)}">${s}</button>`).join("")}</div></div>`).join("")}</section>`;
+${P.avoid.map((a) => `<div class="avoid-row"><strong>Skip ${esc(shortKind(a.what))} in</strong><div class="chips"><button type="button" class="chip ${a.styles.length ? "" : "active"}" aria-pressed="${!a.styles.length}" data-avoid-style="" data-what="${esc(a.what)}">Every outfit</button>${STYLES.map((s) => `<button type="button" class="chip ${a.styles.includes(s) ? "active" : ""}" aria-pressed="${a.styles.includes(s)}" data-avoid-style="${s}" data-what="${esc(a.what)}">${s}</button>`).join("")}</div></div>`).join("")}` : ""}</section>`;
 };
 
 // What our system finds in the sample photo: a name and where it is in the picture (x, y, width, height).
 const SAMPLE = [["Blazer", 0, 84, 196, 250], ["Shirt", 52, 90, 62, 84], ["Trousers", 40, 268, 140, 312], ["Shoes", 70, 520, 92, 110], ["Belt", 66, 256, 74, 34], ["Watch", 138, 250, 34, 34]];
-/** The one place photos are added: a single button on the left, and what a good photo looks like on the right. */
-const uploader = (S) => `<section class="uploader" aria-label="Add photos"><div class="up-main"><h2>One photo. <br>Your whole outfit.</h2><p>Upload a photo of yourself wearing your clothes. We'll find each piece, so there's no need to photograph them one by one.</p>
-<input type="file" id="files" accept="image/jpeg,image/png,image/webp" multiple ${S.uploading ? "disabled" : ""}><label for="files" class="btn primary up-go ${S.uploading ? "off" : ""}">${S.uploading ? busy(`Uploading ${S.uploading}`) : "Choose photos"}</label><p class="up-hint"><span class="up-drop">Or drop them here. </span>You can pick several at once.</p>${reading(S)}
-<ul class="up-tips"><li>Old photos from your gallery work</li><li>Show head to shoes, in good light</li><li>With someone else? We sort each person's clothes and ask which are yours</li></ul></div>
-<div class="up-sample"><h3>Either kind of photo works</h3><div class="up-kinds"><figure><span class="sample-tag">Sample</span><img src="img/style-man.webp" width="218" height="630" alt="Sample: a man standing in a full outfit, from head to shoes"><figcaption><strong>A photo of you</strong>Any regular photo of you wearing your clothes.</figcaption></figure><figure><span class="sample-tag">Sample</span><img src="img/style-tee.webp" width="371" height="536" alt="Sample: one T-shirt on a hanger"><figcaption><strong>One item by itself</strong>Hung up, laid flat or on a chair.</figcaption></figure></div>
-<div class="up-found"><p>From the first photo, we find ${SAMPLE.length} pieces:</p><ul>${SAMPLE.map(([name, ...box]) => `<li><svg viewBox="${box.join(" ")}" aria-hidden="true"><image href="img/style-man.webp" width="218" height="630"/></svg><span>${name}</span></li>`).join("")}</ul></div></div>
-<p class="up-private">JPG, PNG or WebP. Your photos are stored privately, and our system reads them to describe your clothes.</p></section>`;
+/** The one place photos are added. Before: one main button, with samples right below it. Once photos are in,
+    their progress leads and adding more steps back, so the page has one obvious next step. `target` is how many setting up needs. */
+const uploader = (S, target) => {
+  const n = S.photos.length, need = Math.max(0, target - n), working = Boolean(S.uploading) || S.toUpload > 0 || S.photos.some(isReading), quiet = working || (target > 0 && !need);
+  const many = need === 1 ? "photo" : "photos";
+  const [title, text] = target && !need ? ["That's enough to begin.", working ? "Tap Continue. We'll keep reading while you go on." : "Tap Continue to see what we found."]
+    : working ? ["Got your photos.", need ? `${need} more ${many} to go. Pick different outfits if you can.` : "Your clothes will appear in your catalogue as we find them."]
+    : target && n ? [`${need} more ${many} to go.`, "Pick different outfits, so we have more to mix and match."]
+    : [target ? `Add ${target} outfit photos.` : "Add your clothes.", "Use photos of you wearing your clothes. We'll find every piece."];
+  const label = S.uploading ? busy(`Uploading ${S.uploading}`) : quiet ? (need ? `Add ${need} more ${many}` : "＋ Add more photos") : "Choose photos";
+  return `<section class="uploader ${quiet ? "quiet" : ""}" aria-label="Add photos"><div class="up-main"><h1>${title}</h1><p>${text}</p>${reading(S)}
+<input type="file" id="files" accept="image/jpeg,image/png,image/webp" multiple ${S.uploading ? "disabled" : ""}><label for="files" class="btn ${quiet ? "light" : "primary"} up-go ${S.uploading ? "off" : ""}">${label}</label>${quiet ? "" : `<p class="up-hint"><span class="up-drop">Or drop them here. </span>You can pick several at once.</p>`}</div>
+${quiet ? "" : `<div class="up-sample"><h2>Either kind of photo works</h2><div class="up-kinds"><figure><span class="sample-tag">Sample</span><img src="img/style-man.webp" width="218" height="630" alt="Sample: a man standing in a full outfit, from head to shoes"><figcaption><strong>A photo of you</strong>Head to shoes, in good light.</figcaption></figure><figure><span class="sample-tag">Sample</span><img src="img/style-tee.webp" width="371" height="536" alt="Sample: one T-shirt on a hanger"><figcaption><strong>One item by itself</strong>Hung up or laid flat.</figcaption></figure></div>
+<div class="up-found"><p>From the first photo, we find ${SAMPLE.length} pieces:</p><ul>${SAMPLE.map(([name, ...box]) => `<li><svg viewBox="${box.join(" ")}" aria-hidden="true"><image href="img/style-man.webp" width="218" height="630"/></svg><span>${name}</span></li>`).join("")}</ul></div>
+<ul class="up-tips"><li>Old photos from your gallery work</li><li>With someone else? We'll ask which clothes are yours</li></ul></div>
+<p class="up-private">JPG, PNG or WebP. Your photos are stored privately, and our system reads them to describe your clothes.</p>`}</section>`;
+};
+/** The upload box first, so the button and samples are always in sight, then any question about the photos. */
+const addPhotos = (S, target = 0) => uploader(S, target) + questions(S);
 
 const photoTiles = (S) => S.photos.length ? `<div class="category-grid" style="margin-top:15px">${[...S.photos].reverse().map((p) => {
   const n = S.items.filter((i) => i.photo_id === p.id).length;
@@ -289,8 +310,8 @@ const failed = (S) => {
   const n = S.photos.filter((p) => p.status === "failed").length;
   return n ? `<div class="ask"><div><strong>${n} ${n === 1 ? "photo" : "photos"} couldn't be read</strong><p class="muted" style="margin:4px 0 0">${esc(S.photos.find((p) => p.status === "failed").error)}</p></div><button class="btn light" data-action="retry-all">Try again</button></div>` : "";
 };
-const questions = (S) => waitingPhotos(S).slice(0, 1).map((p) => `<div class="ask"><div><strong>Which one is you?</strong><p class="muted" style="margin:4px 0 0">There's more than one person in a photo. We've sorted the clothes by person, so just pick yours.</p></div><button class="btn primary" data-who="${p.id}">Choose</button></div>`).join("") +
-  doubles(S).slice(0, 1).map((i) => `<div class="ask"><div><strong>Same fit alert!</strong><p class="muted" style="margin:4px 0 0">"${esc(i.title)}" might already be in your catalogue.</p></div><button class="btn primary" data-double="${i.id}">Compare</button></div>`).join("");
+const questions = (S) => waitingPhotos(S).slice(0, 1).map((p) => `<div class="ask"><div><strong>Which one is you?</strong><p class="muted" style="margin:4px 0 0">There's more than one person in a photo. We've sorted the clothes by person, so just pick yours.</p></div><button class="btn light" data-who="${p.id}">Choose</button></div>`).join("") +
+  doubles(S).slice(0, 1).map((i) => `<div class="ask"><div><strong>Same fit alert!</strong><p class="muted" style="margin:4px 0 0">"${esc(i.title)}" might already be in your catalogue.</p></div><button class="btn light" data-double="${i.id}">Compare</button></div>`).join("");
 
 const flags = (i) => (i.partly_hidden ? `<span class="flag">Partly hidden</span>` : "") + (i.unsure_fields.length ? `<span class="flag">Check ${esc(i.unsure_fields.join(", "))}</span>` : "");
 const tile = (S, x) => `<article class="wardrobe-item"><button class="open" data-item="${x.id}">${crop(S, x)}<div class="details" style="padding-bottom:0"><strong>${esc(x.title)}</strong><small>${esc([x.colour, x.type].filter(Boolean).join(" · "))}</small><p class="item-desc">${esc(x.description)}</p><div class="tags">${x.tags.slice(0, 4).map((t) => `<span>${esc(t)}</span>`).join("")}</div>${flags(x)}</div></button><div class="details" style="padding-top:0"><div class="item-actions"><button class="chip" data-edit="${x.id}">Edit</button><button class="chip" data-delete="${x.id}">Delete</button></div></div></article>`;

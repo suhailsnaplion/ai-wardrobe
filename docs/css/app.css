@@ -462,3 +462,15 @@ body:has(.modal-backdrop){overflow:hidden}
 .three-col.forecast-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px}.insight{position:relative;display:flex;align-items:center;gap:14px;padding:18px;background:#fff;border:1px solid var(--line);border-radius:20px}.insight>div:last-child{min-width:0}.insight h3{margin:9px 0 3px;font-size:17px}.insight p{margin:0 0 8px;font-size:13px}.insight .text-action{padding-left:0}.insight-pic{flex:none;width:78px;height:98px;border-radius:13px;overflow:hidden;background:#fff4e9}.insight-pic>*{width:100%;height:100%;display:block}.insight-pic img{width:100%;height:100%;object-fit:contain}
 @media(max-width:760px){.finder-box{display:block}.finder-box textarea{display:block;width:100%;height:62px;padding:8px 10px}.finder-box .btn{width:100%;min-height:48px}.prompts{flex-wrap:nowrap;overflow-x:auto;margin-right:-16px;padding:0 16px 4px 0;scrollbar-width:none}.prompts::-webkit-scrollbar{display:none}.prompts .chip{flex:none}.three-col.forecast-grid{grid-template-columns:1fr}}
+
+/* Adding photos: one main button with the samples in sight, then progress once photos are in */
+.up-main h1{margin:0;font-size:clamp(28px,3vw,40px);line-height:1.08;letter-spacing:-1.4px}.up-sample h2{margin:0 0 13px;font-size:17px;letter-spacing:-.2px}.up-sample .up-tips{margin-top:16px;padding-top:14px;border-color:#f3cbb0}
+.up-tips li{position:relative;padding-left:23px}.up-tips li::before{position:absolute;left:0;margin:0}
+.uploader.quiet{grid-template-columns:1fr}.uploader.quiet .up-main{padding:28px 30px}.uploader.quiet .up-go{margin-top:16px;padding:13px 22px;font-size:15px}
+.strip{list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 10px;padding:0}.strip li{position:relative;width:52px;height:64px;border-radius:12px;overflow:hidden;background:#ffe9da}.strip img{display:block;width:100%;height:100%;object-fit:cover;opacity:.45}.strip .ok img,.strip .now img{opacity:1}
+.strip b{position:absolute;right:4px;bottom:4px;width:20px;height:20px;display:grid;place-items:center;border-radius:50%;background:#fff;font-size:12px;color:#fff}.strip .ok b{background:#2f7a48}.strip .bad b{background:#b3341a}.strip b .busy{margin:0;width:12px;height:12px}.strip .rest{display:grid;place-items:center;font-size:13px;font-weight:800;color:#8f3514}
+@media(max-width:760px){
+.uploader{margin:0 0 18px}.up-main,.uploader.quiet .up-main{padding:18px 16px}.up-main h1{font-size:27px;letter-spacing:-1px}.up-main>p{margin-top:6px;font-size:14.5px;line-height:1.45}.uploader .up-go{width:100%;margin-top:14px;padding:14px}.up-main>.up-hint{margin-top:7px;align-self:center}
+.up-sample{padding:14px 16px 16px}.up-sample h2{font-size:15px;margin-bottom:9px}.up-kinds img{height:142px}.up-kinds figcaption{margin-top:7px;font-size:12px}
+.step-bar{margin:-23px -16px 18px;padding:9px 16px;border-width:0 0 1px;border-radius:0;background:#fffaf7;box-shadow:none}
+}

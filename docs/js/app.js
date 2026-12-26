@@ -1,7 +1,7 @@
-import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261226d";
-import { avoidPicker, callIt, doubles, eta, gendered, hasLook, iso, lookEta, mine, modals, outfitStyles, pieces, plenty, views, waitingPhotos, wearable } from "./views.js?v=20261226d";
-import { unwanted } from "./engine.js?v=20261226d";
-import { freshStyle, styleActions, styleViews } from "./style.js?v=20261226d";
+import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261226e";
+import { avoidPicker, callIt, doubles, eta, gendered, hasLook, iso, lookEta, mine, modals, outfitStyles, pieces, plenty, views, waitingPhotos, wearable } from "./views.js?v=20261226e";
+import { unwanted } from "./engine.js?v=20261226e";
+import { freshStyle, styleActions, styleViews } from "./style.js?v=20261226e";
 
 Object.assign(views, styleViews);
 const $ = (q) => document.querySelector(q);
@@ -378,6 +378,7 @@ async function dress(id, again, note = "") {
     if (S.uid === uid) {
       console.error(e);
       if (e.code === "look_limit") { if (S.account) S.account.quota = e.quota; modal(modals.limit(S, e.quota)); } else if (e.code === "look_running") running = true;
+      else if (e.code === "look_swap") { modal(modals.down(S, o), true); $("#why").value = note; toast(explain(e)); }
       else toast(explain(e));
     }
   } finally {

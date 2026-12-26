@@ -176,10 +176,11 @@ export const uuid = /^[0-9a-f-]{36}$/i;
 export const cut = (s: unknown, n: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 export const CATEGORIES = ["Shirts and Tops", "Bottoms", "Jackets", "Shoes", "Accessories", "Ethnic Wear", "Other"];
 
-/** What someone's past feedback says about their taste, newest first, as short lines a stylist can follow. */
+/** What someone's past feedback says about their taste, newest first, as short lines a stylist can follow.
+    Only lasting preferences count. "Swap this shirt for a black one" was about one outfit, so it never spreads to others. */
 export async function lessons(admin: SupabaseClient, userId: string, most = 20): Promise<string[]> {
-  const rows = ok(await admin.from("outfit_feedback").select("reasons, note, learned").eq("user_id", userId)
+  const rows = ok(await admin.from("outfit_feedback").select("kind, reasons, note, learned").eq("user_id", userId)
     .order("created_at", { ascending: false }).limit(40)) ?? [];
-  const all = rows.flatMap((r) => r.learned.length ? r.learned as string[] : [[...r.reasons, r.note].filter(Boolean).join("; ")]);
+  const all = rows.flatMap((r) => r.learned.length ? r.learned as string[] : r.kind === "skip" ? [[...r.reasons, r.note].filter(Boolean).join("; ")] : r.reasons as string[]);
   return [...new Set(all.map((x) => x.replace(/\s+/g, " ").trim().slice(0, 300)).filter(Boolean))].slice(0, most);
 }

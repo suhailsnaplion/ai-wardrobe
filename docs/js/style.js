@@ -1,8 +1,8 @@
 // Style Intelligence: Outfit Combinations, Wardrobe Gap Analysis and Shop Before You Buy.
-import { ok, picture, run, saveGarment, sb, shopLink, shrink } from "./api.js?v=20261226d";
-import { coloursIn, combine, describe, finish, fits as meantFor, keyOf, lookOf, looks, nameOf, OCCASIONS, priority, read, similar, spread, stylesOf, suitTaste, tasteOf, unwanted, verdict, worth } from "./engine.js?v=20261226d";
-import { able, atOnce, lift, rest } from "./garments.js?v=20261226d";
-import { board, busy, CATS, cleaned, crop, dropped, esc, garment, gone, hasLook, mine, minimum, outfit, outfitMedia, parts, plenty, tryOn, wornLine } from "./views.js?v=20261226d";
+import { ok, picture, run, saveGarment, sb, shopLink, shrink } from "./api.js?v=20261226e";
+import { coloursIn, combine, describe, finish, fits as meantFor, keyOf, lookOf, looks, nameOf, OCCASIONS, priority, read, similar, spread, stylesOf, suitTaste, tasteOf, unwanted, verdict, worth } from "./engine.js?v=20261226e";
+import { able, atOnce, lift, rest } from "./garments.js?v=20261226e";
+import { board, busy, CATS, cleaned, crop, dropped, esc, garment, gone, hasLook, mine, minimum, outfit, outfitMedia, parts, plenty, tryOn, wornLine } from "./views.js?v=20261226e";
 
 const rupee = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
 const many = (n, one, more = one + "s") => `${n.toLocaleString("en-IN")} ${n === 1 ? one : more}`;

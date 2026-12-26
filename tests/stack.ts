@@ -8,7 +8,7 @@ const json = (d: unknown, status = 200, h: Record<string, string> = {}) => new R
 });
 const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 const ident = (s: string) => { if (!/^[a-z_]+$/.test(s)) throw new Error("bad name " + s); return `"${s}"`; };
-export type Fake = { requests: any[]; keys: string[]; mail: any[]; answer: (body: any) => unknown; web: (url: string) => Response | null };
+export type Fake = { requests: any[]; keys: string[]; mail: any[]; answer: (body: any) => unknown; web: (url: string) => Response | null; checks: any[]; check: (body: any) => any };
 
 export async function startStack(port: number) {
   const db = new PGlite();
@@ -187,7 +187,10 @@ export async function startStack(port: number) {
   }
   (Deno as any).serve = realServe;
 
-  const ai: Fake = { requests: [], keys: [], mail: [], answer: () => ({}), web: () => null };
+  const ai: Fake = { requests: [], keys: [], mail: [], answer: () => ({}), web: () => null, checks: [],
+    // Checking a picture against the clothes, and reading a note about how to wear them. All is well unless a test says otherwise.
+    check: (b) => b.text.format.name === "wearing_note" ? { how: JSON.parse(b.input[0].content[0].text.split("Note: ")[1]), changes_clothes: false }
+      : { items: b.input[0].content[0].text.split("\n").map((_: string, n: number) => ({ number: n + 1, visible: true, seen: "the item", same_colour: "yes", same_kind: "yes" })), added: [] } };
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (input: any, init?: any) => {
     const to = String(input?.url ?? input);
@@ -195,6 +198,10 @@ export async function startStack(port: number) {
     if (to === "https://api.resend.com/emails") { ai.mail.push(JSON.parse(init.body)); return Response.json({ id: "x" }); }
     if (!to.startsWith("https://api.openai.com/")) return realFetch(input, init);
     const body = JSON.parse(init.body);
+    if (["look_check", "wearing_note"].includes(body.text?.format?.name)) {
+      ai.checks.push(body);
+      return Response.json({ status: "completed", usage: { input_tokens: 0, output_tokens: 0 }, output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(ai.check(body)) }] }] });
+    }
     ai.requests.push(body);
     ai.keys.push(init.headers.Authorization);
     const a = await ai.answer(body);

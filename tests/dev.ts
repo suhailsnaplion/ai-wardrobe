@@ -6,6 +6,8 @@ const s = await startStack(54380), wait = (ms: number) => new Promise((r) => set
 const tops = [["Navy cotton shirt", "Navy"], ["Maroon overshirt", "Maroon"], ["Olive polo", "Olive"]];
 let photos = 0;
 const sized = (text: string, x: number, y: number, w: number, h: number) => { const [W, H] = text.match(/is (\d+) x (\d+)/)!.slice(1).map(Number); return { x1: Math.round(x * W), y1: Math.round(y * H), x2: Math.round((x + w) * W), y2: Math.round((y + h) * H) }; };
+const usual = s.ai.check;
+s.ai.check = (b) => b.text.format.name === "wearing_note" && /replace|swap|instead/i.test(b.input[0].content[0].text) ? { how: null, changes_clothes: true } : usual(b);
 s.ai.answer = async (b) => {
   await wait(b.images ? 6000 : 3000);
   if (b.images) return encodeBase64(await Deno.readFile(new URL("../docs/img/pant.avif", import.meta.url)));    // stands in for the model picture

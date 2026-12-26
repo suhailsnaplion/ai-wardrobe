@@ -470,7 +470,7 @@ test("an outfit is restyled from its owner's words, and that is remembered", asy
   s.ai.answer = () => btoa("jpeg");
   const images = r.outfit.item_ids.map((item_id: string) => ({ item_id, jpeg: "/9j/AAAA" }));
   await u.call("try-on", { outfit_id: o.id, images });
-  assert(s.ai.requests.at(-1).prompt.includes("shirt tucked in") && s.ai.requests.at(-1).prompt.includes("Prefers lighter tops"));
+  assert(s.ai.requests.at(-1).prompt.includes("shirt tucked in") && !s.ai.requests.at(-1).prompt.includes("Prefers lighter tops"));   // taste picks outfits, never what a picture shows
   await u.call("try-on", { outfit_id: o.id, images, again: true, note: "Roll the sleeves" });
   assert(s.ai.requests.at(-1).prompt.includes("Roll the sleeves"));
   const row = (await u.sb.from("outfits").select("*").eq("id", o.id).single()).data!;
@@ -481,6 +481,57 @@ test("an outfit is restyled from its owner's words, and that is remembered", asy
   // A picture already on its way isn't paid for twice.
   await u.sb.from("outfits").update({ look_started: new Date().toISOString() }).eq("id", o.id);
   await assertRejects(() => u.call("try-on", { outfit_id: o.id, images, again: true }), Error, "already being made");
+});
+
+test("a model picture only ever shows the owner's real clothes", async () => {
+  const u = await user();
+  s.ai.answer = () => ({ people: [], items: look(0, { colour: "White", title: "White shirt" }) });
+  await u.call("analyze-photo", { photo_id: await u.photo() });
+  const ids = (await u.items()).map((i) => i.id), usual = s.ai.check;
+  const add = async () => (await u.sb.from("outfits").insert({ batch: crypto.randomUUID(), kind: "plan", title: "White", reason: "Plain.", item_ids: ids }).select().single()).data!;
+  const ask = (o: any, more = {}) => u.call("try-on", { outfit_id: o.id, images: ids.map((item_id) => ({ item_id, jpeg: "/9j/AAAA" })), ...more });
+  const row = async (o: any) => (await u.sb.from("outfits").select("*").eq("id", o.id).single()).data!;
+  const uses = async () => (await s.db.query("select status from ai_usage where kind = 'look' and user_id = $1 order by id", [u.id])).rows.map((r: any) => r.status);
+  // What someone once asked of another outfit never reaches a picture, or any later suggestion.
+  await u.sb.from("outfit_feedback").insert([{ kind: "picture", note: "replace the shirt with black shirt" }, { kind: "change", note: "Can you replace the white shirt with black shirt?" }]);
+  s.ai.answer = () => btoa("good");
+  const one = await add();
+  await ask(one);
+  assert(!/black shirt/i.test(s.ai.requests.at(-1).prompt));
+  assertEquals((s.ai.checks.at(-1).input[0].content as any[]).filter((c) => c.type === "input_image").length, 4);     // the picture and all three pieces
+  s.ai.answer = () => outfits([1, 2, 3]);
+  await u.call("suggest", { kind: "occasion", request: "Lunch", days });
+  assert(!/black shirt/i.test(JSON.stringify(s.ai.requests.at(-1).input)));
+
+  // A black shirt instead of the white one: made again, with the mistake spelled out.
+  const black = (b: any) => { const r = usual(b); return r.items ? { ...r, items: r.items.map((i: any) => i.number === 1 ? { ...i, seen: "black shirt", same_colour: "no" } : i) } : r; };
+  let n = 0;
+  s.ai.answer = () => btoa("picture " + ++n);
+  s.ai.check = (b) => n === 1 ? black(b) : usual(b);
+  const two = await add();
+  await ask(two);
+  assertEquals(n, 2);
+  assert(s.ai.requests.at(-1).prompt.includes("White shirt must be White, but the picture showed black shirt"));
+  assertEquals(await (await u.sb.storage.from("wardrobe").download(`${u.id}/look-${two.id}.jpg`)).data!.text(), "picture 2");
+  // Still wrong, or with something added: never shown, and never counted.
+  for (const bad of [black, (b: any) => ({ ...usual(b), added: ["black jacket"] })]) {
+    s.ai.check = bad;
+    const o = await add();
+    await assertRejects(() => ask(o), Error, "didn't match your real clothes");
+    assertEquals([(await row(o)).look_items, (await row(o)).look_started], [null, null]);
+    assert((await u.sb.storage.from("wardrobe").download(`${u.id}/look-${o.id}.jpg`)).error);
+  }
+  assertEquals(await uses(), ["done", "done", "failed", "failed"]);
+
+  // A note can't bring in clothes they don't own, whether typed now or saved earlier.
+  s.ai.check = (b) => b.text.format.name === "wearing_note" ? { how: null, changes_clothes: true } : usual(b);
+  const made = n;
+  await assertRejects(() => ask(one, { again: true, note: "replace the shirt with black shirt" }), Error, "only use pieces you own");
+  assertEquals([n, (await uses()).length], [made, 4]);
+  await s.db.query("update outfits set wear = 'replace the shirt with black shirt' where id = $1", [one.id]);
+  await ask(one, { again: true });
+  assert(!/black shirt/i.test(s.ai.requests.at(-1).prompt));
+  s.ai.check = usual;
 });
 
 test("nothing shown to users names the AI provider", async () => {

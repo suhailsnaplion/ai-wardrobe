@@ -241,5 +241,5 @@ export const look = (x = 0, over: Record<string, unknown> = {}) => [
 export const person = (n: number) => ({ number: n, description: `person ${n}`, box: px(400 * n - 300, 10, 400 * n - 100, 620) });
 export const outfits = (...sets: (number[] | [number[], number])[]) => ({
   outfits: sets.map((s, i) => ({ title: `Look ${i + 1}`, reason: "They work together.", occasion: "Casual", item_numbers: Array.isArray(s[0]) ? s[0] : s, day: Array.isArray(s[0]) ? s[1] : null })),
-  missing_piece: { name: "A black jacket", reason: "It layers over everything.", goes_with_numbers: [1, 2, 99] }, note: null,
+  note: null,
 });

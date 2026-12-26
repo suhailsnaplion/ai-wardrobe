@@ -1,8 +1,8 @@
 // Style Intelligence: Outfit Combinations, Wardrobe Gap Analysis and Shop Before You Buy.
-import { ok, picture, run, saveGarment, sb, shopLink, shrink } from "./api.js?v=20261226b";
-import { coloursIn, combine, describe, finish, fits as meantFor, keyOf, lookOf, looks, nameOf, OCCASIONS, priority, read, similar, spread, stylesOf, suitTaste, tasteOf, unwanted, verdict, worth } from "./engine.js?v=20261226b";
-import { able, atOnce, lift, rest } from "./garments.js?v=20261226b";
-import { board, busy, CATS, cleaned, crop, dropped, esc, garment, gone, hasLook, mine, minimum, outfit, outfitMedia, parts, plenty, tryOn, wornLine } from "./views.js?v=20261226b";
+import { ok, picture, run, saveGarment, sb, shopLink, shrink } from "./api.js?v=20261226c";
+import { coloursIn, combine, describe, finish, fits as meantFor, keyOf, lookOf, looks, nameOf, OCCASIONS, priority, read, similar, spread, stylesOf, suitTaste, tasteOf, unwanted, verdict, worth } from "./engine.js?v=20261226c";
+import { able, atOnce, lift, rest } from "./garments.js?v=20261226c";
+import { board, busy, CATS, cleaned, crop, dropped, esc, garment, gone, hasLook, mine, minimum, outfit, outfitMedia, parts, plenty, tryOn, wornLine } from "./views.js?v=20261226c";
 
 const rupee = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
 const many = (n, one, more = one + "s") => `${n.toLocaleString("en-IN")} ${n === 1 ? one : more}`;
@@ -90,6 +90,17 @@ const preview = (S) => {
   if (!all.length) return "";
   return `<div class="section-heading"><div><h2>${S.outfits.some((o) => o.kind === "plan") ? "Ready to wear" : "Your first outfits are ready"}</h2><p class="muted">Made from the clothes you just added.</p></div><button class="text-action" data-go="combos">See all ${all.length.toLocaleString("en-IN")} →</button></div><div class="three-col">${spread(all, 3).map((c) => comboCard(S, { ...c, row: rows.get(c.key) })).join("")}</div>`;
 };
+/** What someone's own wardrobe can tell them, each leading somewhere useful. */
+const insights = (S) => {
+  const { every, all, items } = everything(S);
+  if (!all.length) return "";
+  const looksOf = new Map();
+  for (const c of every) for (const id of c.ids) looksOf.set(id, (looksOf.get(id) ?? new Set()).add(lookOf(c.parts)));
+  const use = (i) => looksOf.get(i.id)?.size ?? 0, clothes = items.filter((i) => ["top", "bottom", "whole"].includes(read(i).slot));
+  const star = clothes.reduce((a, b) => (use(b) > use(a) ? b : a), clothes[0]), quiet = clothes.find((i) => !use(i));
+  const card = (tag, title, text, attr, label, i) => `<article class="insight opens">${i ? `<div class="insight-pic">${garment(S, i)}</div>` : ""}<div><span class="tag">${tag}</span><h3>${title}</h3><p class="muted">${text}</p><button class="text-action stretch" ${attr}>${label} →</button></div></article>`;
+  return `<div class="section-heading"><div><h2>From your wardrobe</h2><p class="muted">What your ${many(items.length, "piece")} can do.</p></div></div><div class="insights">${card("YOUR OUTFITS", `${many(all.length, "outfit")} to try`, "Made only from clothes you own.", `data-go="combos"`, "See them all")}${use(star) ? card("HARDEST WORKER", esc(star.title), `It works in ${many(use(star), "outfit")}.`, `data-item="${star.id}"`, "See this piece", star) : ""}${quiet ? card("NEEDS A PARTNER", esc(quiet.title), "It doesn't pair well with anything yet.", `data-go="gaps"`, "See what would help", quiet) : ""}</div>`;
+};
 const preparing = (S) => !S.style.preparing && !able() && mine(S).some((i) => !S.cutouts[i.id]) ? `<div class="prep"><div><strong>Want your clothes picture-perfect?</strong><p class="muted">Open this page once on a computer and we'll lift each piece off its background. The results will then show here too. This device doesn't have enough free memory for it.</p></div></div>` : S.style.preparing ? `<div class="prep" role="status">${busy("")}<div><strong>Getting your clothes picture-perfect: ${S.style.preparing.done} of ${S.style.preparing.all}</strong><p class="muted">We're lifting each piece off its background, on your device. It happens once, and you can keep browsing.</p></div></div>` : "";
 
 /** Outfits changed at someone's own request, kept together so they're easy to find again. */
@@ -97,6 +108,7 @@ const restyled = (S) => { const list = S.outfits.filter((o) => o.kind === "combo
 
 export const styleViews = {
   preview,
+  insights,
   style: () => {
     const U = (id, w) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=${w}&q=80`;
     const card = (go, look, icon, title, name, text, pill, art, foot) => `<article class="feature-card ${look}"><div class="card-content"><div class="card-icon" aria-hidden="true">${icon}</div><h2>${title}</h2><p>${text}</p><span class="card-pill">${pill}</span></div>${art}<div class="card-footer"><strong>${foot}</strong><span class="arrow" aria-hidden="true">→</span></div><button class="card-link" data-go="${go}" aria-label="Open ${name}"></button></article>`;

@@ -1,7 +1,7 @@
-import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261226b";
-import { avoidPicker, callIt, doubles, eta, gendered, hasLook, iso, lookEta, mine, modals, outfitStyles, pieces, plenty, views, waitingPhotos, wearable } from "./views.js?v=20261226b";
-import { unwanted } from "./engine.js?v=20261226b";
-import { freshStyle, styleActions, styleViews } from "./style.js?v=20261226b";
+import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261226c";
+import { avoidPicker, callIt, doubles, eta, gendered, hasLook, iso, lookEta, mine, modals, outfitStyles, pieces, plenty, views, waitingPhotos, wearable } from "./views.js?v=20261226c";
+import { unwanted } from "./engine.js?v=20261226c";
+import { freshStyle, styleActions, styleViews } from "./style.js?v=20261226c";
 
 Object.assign(views, styleViews);
 const $ = (q) => document.querySelector(q);
@@ -284,7 +284,6 @@ async function suggest(kind, request, quiet) {
     S.outfits.unshift(...r.outfits);
     S.busy = null;
     if (kind === "plan") {
-      S.profile = ok(await sb.from("profiles").select("*").eq("id", S.uid).single());
       if (r.note) toast(r.note);
       if (S.screen === "home") render();
     } else {
@@ -441,12 +440,7 @@ const actions = {
   "plan-days": () => suggest("plan", ""),
   "style-plans": () => {
     const v = $("#plans").value.trim();
-    return v ? suggest("occasion", v) : toast("Please describe your plans first.");
-  },
-  wishlist: async () => {
-    const m = S.profile.missing_piece;
-    if (!S.wishlist.some((w) => w.name === m.name)) S.wishlist.push(ok(await sb.from("wishlist").insert({ name: m.name, reason: m.reason }).select().single()));
-    toast(`${m.name} is on your wishlist.`);
+    return v ? suggest("occasion", v) : toast("Tell us what you're dressing for first.");
   },
   "retry-all": () => retry(S.photos.filter((p) => p.status === "failed")),
   "save-profile": async () => {
@@ -513,7 +507,7 @@ const clicks = {
     render();
     showing(S.dropped.outfit);
   },
-  plan: (v) => { $("#plans").value = `I have a ${v.toLowerCase()} ${v === "Office" ? "day" : v === "Travel" ? "day" : v === "Date" ? "night" : "to go to"} coming up. Suggest an outfit.`; $("#plans").focus(); },
+  plan: (v) => { const t = $("#plans"); t.value = v; t.focus(); },
   show: (v) => modal(modals.outfit(S, find("outfits", v)), true),
   item: (v) => modal(modals.item(S, find("items", v)), true),
   edit: (v) => modal(modals.edit(S, find("items", v))),
@@ -711,6 +705,8 @@ document.addEventListener("input", (e) => {
   style.typed(e);
 });
 document.addEventListener("keydown", (e) => {
+  // Enter searches, like any search box. Shift and Enter still starts a new line.
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target.id === "plans") { e.preventDefault(); return $("[data-action=style-plans]")?.click(); }
   if (e.key === "Escape" && !$("#account-menu").hidden) return menu(false, true);
   if (!$("#modal-root").innerHTML) return;
   if (e.key === "Escape") return closeModal();

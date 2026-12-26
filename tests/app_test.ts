@@ -121,15 +121,14 @@ test("only real, wearable, different outfits get through", async () => {
   await assertRejects(() => u.call("suggest", { kind: "occasion", request: " " }), Error, "what the outfit is for");
 });
 
-test("a plan fills all three days and saves the missing piece", async () => {
+test("a plan fills all three days, and never suggests buying anything", async () => {
   const u = await user();
   s.ai.answer = () => ({ people: [], items: look() });
   for (let i = 0; i < 2; i++) await u.call("analyze-photo", { photo_id: await u.photo() });
   s.ai.answer = () => outfits([[1, 2, 3], 1], [[4, 5, 6], 1], [[1, 5, 3], 3], [1, 2, 6], [4, 2, 3], [4, 5, 3]);
   const r = await u.call("suggest", { kind: "plan", days });
   assertEquals(r.outfits.map((o: any) => o.for_date).filter(Boolean).sort(), days.map((d) => d.date));
-  const { data } = await u.sb.from("profiles").select("missing_piece").single();
-  assertEquals(data!.missing_piece.goes_with.length, 2);
+  assert(!JSON.stringify(s.ai.requests.at(-1)).includes("missing_piece"));
 });
 
 test("the planner refuses clothes nobody wears together, and still fills every day", async () => {

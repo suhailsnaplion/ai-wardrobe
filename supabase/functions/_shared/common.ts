@@ -23,7 +23,15 @@ function serverKey(): string {
   return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;       // older projects
 }
 
-export type Ctx = { admin: SupabaseClient; userId: string; email: string; body: Record<string, unknown> };
+export type Ctx = { admin: SupabaseClient; userId: string; email: string; body: Record<string, unknown>; again: (body: Record<string, unknown>) => Promise<unknown> };
+
+/** Keeps a job going on the server even if the person closes the page. */
+export function later<T>(job: Promise<T>): Promise<T> {
+  // deno-lint-ignore no-explicit-any
+  const edge = (globalThis as any).EdgeRuntime;
+  edge?.waitUntil(job.then(() => {}, () => {}));
+  return job;
+}
 
 /** Handles CORS, checks who is calling, and turns errors into tidy replies. */
 export function serve(work: (ctx: Ctx) => Promise<unknown>) {
@@ -40,7 +48,13 @@ export function serve(work: (ctx: Ctx) => Promise<unknown>) {
       const { data } = token ? await admin.auth.getUser(token) : { data: { user: null } };
       if (!data.user) throw new Problem("Please log in again.", 401);
       const body = await req.json().catch(() => ({}));
-      return reply(await work({ admin, userId: data.user.id, email: data.user.email ?? "", body: body && typeof body === "object" ? body : {} }));
+      return reply(await work({ admin, userId: data.user.id, email: data.user.email ?? "", body: body && typeof body === "object" ? body : {},
+        // Calls this same function once more as the same person, for work that comes in many small pieces.
+        again: (next) => fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/${new URL(req.url).pathname.split("/").filter(Boolean).pop()}`, {
+          method: "POST", body: JSON.stringify(next),
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, apikey: req.headers.get("apikey") ?? "" },
+        }).then((r) => r.body?.cancel()),
+      }));
     } catch (e) {
       if (e instanceof Problem) return reply({ ...e.more, error: e.message }, e.status);
       console.error(e);
@@ -161,3 +175,11 @@ export const maybe = (type: string) => ({ type: [type, "null"] });
 export const uuid = /^[0-9a-f-]{36}$/i;
 export const cut = (s: unknown, n: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 export const CATEGORIES = ["Shirts and Tops", "Bottoms", "Jackets", "Shoes", "Accessories", "Ethnic Wear", "Other"];
+
+/** What someone's past feedback says about their taste, newest first, as short lines a stylist can follow. */
+export async function lessons(admin: SupabaseClient, userId: string, most = 20): Promise<string[]> {
+  const rows = ok(await admin.from("outfit_feedback").select("reasons, note, learned").eq("user_id", userId)
+    .order("created_at", { ascending: false }).limit(40)) ?? [];
+  const all = rows.flatMap((r) => r.learned.length ? r.learned as string[] : [[...r.reasons, r.note].filter(Boolean).join("; ")]);
+  return [...new Set(all.map((x) => x.replace(/\s+/g, " ").trim().slice(0, 300)).filter(Boolean))].slice(0, most);
+}

@@ -7,10 +7,16 @@ const tops = [["Navy cotton shirt", "Navy"], ["Maroon overshirt", "Maroon"], ["O
 let photos = 0;
 const sized = (text: string, x: number, y: number, w: number, h: number) => { const [W, H] = text.match(/is (\d+) x (\d+)/)!.slice(1).map(Number); return { x1: Math.round(x * W), y1: Math.round(y * H), x2: Math.round((x + w) * W), y2: Math.round((y + h) * H) }; };
 s.ai.answer = async (b) => {
-  await wait(b.images ? 3000 : 500);
+  await wait(b.images ? 6000 : 3000);
   if (b.images) return encodeBase64(await Deno.readFile(new URL("../docs/img/pant.avif", import.meta.url)));    // stands in for the model picture
   const text = b.input[0].content.at(-1).text as string, job = b.text.format.name;
   if (job === "combinations") return { outfits: [...text.matchAll(/^(\d+)\. items/gm)].map((m) => ({ number: Number(m[1]), title: ["Off-Duty Classic", "Sunday Polish", "Quiet Contrast", "City Weekend", "Easy Does It", "Warm Neutrals"][(Number(m[1]) - 1) % 6], style: "Clean lines and a calm palette, with one warmer note to keep it from feeling flat.", occasions: ["Casual", "Date"], adjust: 2, wearable: true })) };
+  if (job === "revised_outfit") {
+    const all = [...text.matchAll(/^\{"number":(\d+).*?"category":"([^"]+)"/gm)].map((m) => [Number(m[1]), m[2]] as const), now = JSON.parse(text.match(/"items":(\[[^\]]*\])/)![1]) as number[];
+    const out = (text.match(/Pieces to replace: ([\d, ]+)/)?.[1] ?? "").split(",").map(Number).filter(Boolean), cat = (n: number) => all.find((x) => x[0] === n)?.[1];
+    const swap = out.length ? out : now.slice(0, 1);
+    return { outfit: { title: "Softer Take", reason: "The lighter piece lifts the whole look.", occasion: "Casual", item_numbers: now.map((n) => swap.includes(n) ? all.find((x) => x[1] === cat(n) && !now.includes(x[0]))?.[0] ?? n : n) }, asked_for_it: true, reply: "We swapped that for something lighter you already own.", wear: null, learned: ["Prefers softer colours"] };
+  }
   if (job === "wardrobe_gaps") {
     const g = (name: string, category: string, type: string, colour: string, search: string, reason: string) => ({ name, category, type, colour, pattern: "Plain", fabric: "Cotton", style: "Relaxed, straight cut", season: [], occasion: ["Casual"], reason, search });
     return { summary: "Your wardrobe is relaxed and built on neutrals, with strong outer layers. It leans on just a few trousers, which limits how often each top gets worn.", strengths: ["Versatile neutrals", "Good outerwear", "Shoes for most days"],

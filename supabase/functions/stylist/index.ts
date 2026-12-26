@@ -1,6 +1,6 @@
 // The words for Style Intelligence. The outfit engine in the browser does the counting and scoring; this adds taste:
 // naming and judging combinations, spotting what a wardrobe lacks, and explaining a buying verdict.
-import { askOpenAI, CATEGORIES, claim, type Ctx, cut, list, maybe, obj, ok, Problem, serve, str, uuid } from "../_shared/common.ts";
+import { askOpenAI, CATEGORIES, claim, type Ctx, cut, lessons, list, maybe, obj, ok, Problem, serve, str, uuid } from "../_shared/common.ts";
 
 const OCCASIONS = ["Casual", "Office", "Date", "Party", "Festive", "Travel"];
 const SEASONS = ["Summer", "Monsoon", "Autumn", "Winter", "Spring"];
@@ -13,11 +13,13 @@ const wardrobe = async ({ admin, userId }: Ctx) => (ok(await admin.from("items")
   .eq("user_id", userId).eq("waiting", false).is("duplicate_of", null).order("created_at").limit(400)) ?? []) as Row[];
 const lines = (items: Row[]) => items.map(({ id: _, ...i }, n) => JSON.stringify({ number: n + 1, ...i })).join("\n");
 const person = async ({ admin, userId }: Ctx) => {
+  const said = await lessons(admin, userId, 12);
   const p = ok(await admin.from("profiles").select("gender, city, colours, styles, budget, avoid").eq("id", userId).single());
   return `The person: ${cut(p?.gender, 40) || "gender not given"}, lives in ${cut(p?.city, 80) || "a place not given"}. Prefers colours: ${p?.colours.join(", ") || "any"}. ` +
     `Styles: ${p?.styles.join(", ") || "any"}. Budget per item: ${p?.budget ? `up to ₹${p.budget}` : "any"}. ` +
     // deno-lint-ignore no-explicit-any
-    `Accessories they never want: ${(p?.avoid ?? []).filter((a: any) => !a.styles?.length).map((a: any) => cut(a.what, 30)).join(", ") || "none"}.`;
+    `Accessories they never want: ${(p?.avoid ?? []).filter((a: any) => !a.styles?.length).map((a: any) => cut(a.what, 30)).join(", ") || "none"}.` +
+    (said.length ? ` What they have told us about past outfits, newest first: ${said.join(" | ")}.` : "");
 };
 
 /** Names and judges outfits the engine has already built. Saved, so each combination is only ever paid for once. */
@@ -43,6 +45,7 @@ async function combos(ctx: Ctx) {
 - wearable: false when a stylish person wouldn't really wear it, such as a clash the rules missed. Women's outfits need extra
   care: be false for narrow jeans under a kurti, pieces from two different ethnic sets, a denim jacket with a skirt, sneakers
   or sports shoes with a long dress or skirt, leggings worn as trousers with a dressy top, or loose on loose with no shape.
+- Lower the score of outfits that go against what they have told us about past ones.
 - Never mention accessories in title or style, as the owner may take them off.
 - Answer for every outfit, in order. ${SAFE}`,
     content: [{ type: "input_text", text: `${await person(ctx)}\n\nClothes:\n${lines(used)}\n\nOutfits:\n${sets.map((s, n) => `${n + 1}. items ${s.ids.map((i) => num.get(i)).join(", ")}; score ${s.score}`).join("\n")}` }],

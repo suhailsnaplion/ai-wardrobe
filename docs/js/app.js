@@ -1,16 +1,16 @@
-import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261226a";
-import { avoidPicker, callIt, doubles, eta, hasLook, iso, mine, modals, outfitStyles, pieces, plenty, views, waitingPhotos, wearable } from "./views.js?v=20261226a";
-import { unwanted } from "./engine.js?v=20261226a";
-import { freshStyle, styleActions, styleViews } from "./style.js?v=20261226a";
+import { allUrls, cutOut, explain, forecast, hashFile, home, loadAll, lookFiles, moved, ok, photoUrls, ready, run, savePhoto, sb, useTag } from "./api.js?v=20261226b";
+import { avoidPicker, callIt, doubles, eta, gendered, hasLook, iso, lookEta, mine, modals, outfitStyles, pieces, plenty, views, waitingPhotos, wearable } from "./views.js?v=20261226b";
+import { unwanted } from "./engine.js?v=20261226b";
+import { freshStyle, styleActions, styleViews } from "./style.js?v=20261226b";
 
 Object.assign(views, styleViews);
 const $ = (q) => document.querySelector(q);
 /** Seconds a photo takes to upload and to read, learned from this person's own photos. */
-const pace = () => { try { const p = JSON.parse(localStorage.getItem("modo-pace")); if (p?.up > 0 && p?.read > 0) return p; } catch { /* private browsing */ } return { up: 3, read: 9 }; };
-const learn = (kind, ms) => { S.pace[kind] = Math.min(90, S.pace[kind] * .6 + ms / 1000 * .4); try { localStorage.setItem("modo-pace", JSON.stringify(S.pace)); } catch { /* private browsing */ } };
-const fresh = () => ({ toUpload: 0, jobDone: 0, readAt: 0, pace: pace(), dropped: null, begun: false, sky: null, screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], cutouts: {}, products: [], report: null, style: freshStyle(), urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, dressing: [], uploading: null, weather: null, profile: null, account: null, uid: null });
+const pace = () => { try { const p = JSON.parse(localStorage.getItem("modo-pace")); if (p?.up > 0 && p?.read > 0) return { look: 50, ...p }; } catch { /* private browsing */ } return { up: 3, read: 14, look: 50 }; };
+const learn = (kind, ms) => { S.pace[kind] = Math.max({ up: 1, read: 6, look: 15 }[kind], Math.min(kind === "look" ? 150 : 90, S.pace[kind] * .6 + ms / 1000 * .4)); try { localStorage.setItem("modo-pace", JSON.stringify(S.pace)); } catch { /* private browsing */ } };
+const fresh = () => ({ toUpload: 0, jobDone: 0, readAt: 0, lookAt: {}, first: null, revised: null, revising: [], feedback: [], pace: pace(), dropped: null, begun: false, sky: null, screen: "welcome", step: 1, email: "", error: "", items: [], photos: [], outfits: [], wishlist: [], cutouts: {}, products: [], report: null, style: freshStyle(), urls: {}, category: "All", search: "", draft: "", batch: null, note: null, busy: null, dressing: [], uploading: null, weather: null, profile: null, account: null, uid: null });
 let shown = "", S = fresh(), lastFocus = null, linksAt = 0, working = false, recovering = false;
-const NO_NAV = ["setup", "welcome", "auth", "checkEmail", "newPassword", "onboarding", "closet", "celebration"];
+const NO_NAV = ["setup", "welcome", "auth", "checkEmail", "newPassword", "onboarding", "closet", "celebration", "firstLook"];
 
 function toast(text) {
   const t = document.createElement("div");
@@ -51,11 +51,11 @@ function go(screen) {
   render();
   scrollTo({ top: 0, behavior: "instant" });
   style.arrived(screen);
-  if (screen === "home") void begin();
+  if (["home", "celebration"].includes(screen)) void begin();
 }
 /** Plans the first three days by itself, once, as soon as the catalogue is ready. */
 async function begin() {
-  const now = () => S.screen === "home" && S.profile?.onboarded && !S.begun && !S.busy && !S.toUpload && plenty(S) && !waitingPhotos(S).length &&
+  const now = () => ["home", "celebration", "firstLook"].includes(S.screen) && S.profile?.onboarded && !S.begun && !S.busy && !S.toUpload && plenty(S) && !waitingPhotos(S).length &&
     !S.photos.some((p) => ["uploaded", "analysing"].includes(p.status)) &&
     // Plan again if a coming day was planned before today's dressing rules and breaks one of them.
     (!S.outfits.some((o) => o.kind === "plan") || S.outfits.some((o) => o.kind === "plan" && o.for_date > iso() && o.feedback !== "down" && !wearable(S, o) && !S.outfits.some((x) => x.kind === "plan" && x.for_date === o.for_date && x.created_at > o.created_at)));
@@ -113,15 +113,16 @@ async function enter(session) {
   Object.assign(S, all);
   linksAt = Date.now();
   if (!S.profile.onboarded) {
-    S.step = !S.profile.name ? 1 : 3;
-    S.screen = S.items.length ? "closet" : "onboarding";
+    const known = S.profile.name && gendered(S.profile);
+    S.step = known ? 3 : 1;
+    S.screen = known && S.items.length ? "closet" : "onboarding";
   } else S.screen = "home";
   render();
   S.sky = loadWeather();
   void begin();
   loadAccount();
   readPhotos();
-  watchPhotos();
+  for (const o of S.outfits) if (o.look_started && Date.now() - new Date(o.look_started) < 4 * 60_000) void awaitLook(o);
 }
 /** Someone's picture allowance and plan. The server decides both; this is only for showing them. */
 async function loadAccount() {
@@ -198,32 +199,45 @@ async function upload(files) {
   if (!working) S.jobDone = 0;
   if (repeats) toast(repeats === 1 ? "Same fit alert! That photo is already in your wardrobe." : `${repeats} photos were already in your wardrobe.`);
 }
-/** Sends waiting photos to be read, one at a time so each can be compared with the last. */
+/** Follows the server while it reads the waiting photos. The server goes from one to the next by itself, so people can leave. */
 async function readPhotos() {
   if (working) return;
   working = true;
-  const uid = S.uid;
+  const uid = S.uid, open = () => S.photos.filter((p) => ["uploaded", "analysing"].includes(p.status)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let quiet = 2, misses = 0;                                       // quiet: how many looks in a row found nothing being read
   try {
-    for (let p; S.uid === uid && (p = S.photos.find((x) => x.status === "uploaded"));) {
-      p.status = "analysing";
-      S.readAt = Date.now();
-      refresh();
+    while (S.uid === uid && open().length) {
       try {
-        await run("analyze-photo", { photo_id: p.id });
-        if (S.uid === uid) learn("read", Date.now() - S.readAt);
+        if (quiet >= 2) { await run("analyze-photo", { task: "queue" }); quiet = 0; }
+        const list = open(), rows = ok(await sb.from("photos").select("*").in("id", list.map((p) => p.id)));
+        if (S.uid !== uid) break;
+        const ended = rows.filter((r) => ["done", "failed"].includes(r.status)).map((r) => r.id);
+        const items = ended.length ? ok(await sb.from("items").select("*").in("photo_id", ended)) : [];
+        if (S.uid !== uid) break;
+        let moved = false;
+        for (const p of list) {
+          const row = rows.find((r) => r.id === p.id);
+          if (!row) { S.photos = S.photos.filter((x) => x !== p); moved = true; continue; }     // removed on another device
+          if (row.status === p.status && row.started_at === p.started_at) { if (row.status === "analysing" && !S.readAt) S.readAt = Math.min(Date.now(), new Date(row.started_at)); continue; }
+          moved = true;
+          if (row.status === "analysing") S.readAt = Date.now();
+          if (ended.includes(p.id)) {
+            if (row.status === "done" && S.readAt && p.status === "analysing") learn("read", Date.now() - S.readAt);
+            S.items = S.items.filter((i) => i.photo_id !== p.id).concat(items.filter((i) => i.photo_id === p.id));
+            S.jobDone++;
+            if (!rows.some((r) => r.status === "analysing")) S.readAt = 0;
+          }
+          Object.assign(p, row);
+        }
+        quiet = rows.some((r) => r.status === "analysing" && Date.now() - new Date(r.started_at) < 4 * 60_000) ? 0 : quiet + 1;
+        misses = 0;
+        if (moved) refresh();
       } catch (e) {
-        Object.assign(p, { status: "failed", error: explain(e) });
+        console.error(e);
+        if (S.uid !== uid) break;
+        if (++misses >= 4) { for (const p of open()) Object.assign(p, { status: "failed", error: explain(e) }); refresh(); break; }
       }
-      if (S.uid !== uid) break;
-      await attempt(async () => {
-        const row = ok(await sb.from("photos").select("*").eq("id", p.id).maybeSingle());
-        if (row) Object.assign(p, row, row.status === "uploaded" ? { status: "failed", error: p.error || "This photo couldn't be read." } : {});
-        const items = ok(await sb.from("items").select("*").eq("photo_id", p.id));
-        S.items = S.items.filter((i) => i.photo_id !== p.id).concat(items);
-      });
-      S.jobDone++;
-      S.readAt = 0;
-      refresh();
+      if (open().length) await wait(document.hidden ? 8000 : 2500);
     }
     if (S.uid === uid && !S.toUpload) {
       S.jobDone = 0;
@@ -232,29 +246,9 @@ async function readPhotos() {
       if (who && (["add", "closet"].includes(S.screen) || S.screen === "onboarding" && S.step === 3) && !$("#modal-root").innerHTML) modal(modals.who(S, who), true);
       void begin();
     }
-  } finally { working = false; }
-}
-/** Checks on photos that were being read when the page was last closed. */
-async function watchPhotos() {
-  const uid = S.uid;
-  const old = S.photos.filter((p) => p.status === "analysing");
-  while (old.length) {
-    await new Promise((r) => setTimeout(r, 5000));
-    if (S.uid !== uid) return;
-    for (const p of [...old]) {
-      const row = await attempt(async () => ok(await sb.from("photos").select("*").eq("id", p.id).maybeSingle()));
-      if (S.uid !== uid) return;
-      const stuck = row?.status === "analysing" && Date.now() - new Date(row.started_at) > 4 * 60_000;
-      if (row?.status === "analysing" && !stuck) continue;
-      if (row === undefined) continue;                              // offline, so ask again shortly
-      old.splice(old.indexOf(p), 1);
-      if (!row) continue;
-      const items = ok(await sb.from("items").select("*").eq("photo_id", p.id));
-      Object.assign(p, row, stuck ? { status: "uploaded" } : {});   // the server lets a stuck photo be read again
-      S.items = S.items.filter((i) => i.photo_id !== p.id).concat(items);
-      refresh();
-    }
-    readPhotos();
+  } finally {
+    working = false;
+    if (S.uid && S.uid !== uid) void readPhotos();                 // someone else logged in meanwhile
   }
 }
 /** Clears away the cleaned-up pictures of items that are gone. */
@@ -274,6 +268,7 @@ async function removePhoto(p) {
   render();
 }
 async function retry(list) {
+  ok(await sb.from("photos").update({ status: "uploaded", error: null }).in("id", list.map((p) => p.id)));
   for (const p of list) Object.assign(p, { status: "uploaded", error: null });
   render();
   await readPhotos();
@@ -302,38 +297,100 @@ async function suggest(kind, request, quiet) {
   }
 }
 
+/** What someone picked and typed in the "What would you change?" popup. */
+const answers = () => ({
+  reasons: [...document.querySelectorAll("[data-reason].active")].map((b) => b.dataset.reason),
+  replace: [...document.querySelectorAll("[data-swap-pick].active")].map((b) => b.dataset.swapPick), note: $("#why").value.trim(),
+});
+/** Restyles an outfit from its owner's feedback, then shows the new version wherever they are. */
+async function revise(id, said) {
+  const uid = S.uid, o = find("outfits", id);
+  if (S.revising.includes(id)) return toast("We're already restyling this one.");
+  // The outfit may still list an item that was since matched to the one shown.
+  const replace = o.item_ids.filter((x) => said.replace.includes(x) || said.replace.includes(find("items", x)?.duplicate_of));
+  const { item_ids, title, reason, wear, look_items, revised_at } = o;
+  S.revising.push(id);
+  modal(modals.revising());
+  const waiting = $(".modal");
+  try {
+    const r = await run("suggest", { kind: "revise", outfit_id: id, ...said, replace });
+    if (S.uid !== uid) return;
+    Object.assign(o, r.outfit);
+    S.feedback.unshift(r.feedback);
+    S.revised = { outfit: id, reply: r.reply, before: { item_ids, title, reason, wear, look_items, revised_at } };
+    refresh();
+    if (waiting.isConnected || !$("#modal-root").innerHTML) modal(modals.outfit(S, o), true);
+    else toast(`"${o.title}" has been restyled.`);
+  } catch (e) {
+    if (S.uid !== uid) return;
+    console.error(e);
+    if (waiting.isConnected) closeModal();
+    toast(explain(e));
+  } finally { S.revising = S.revising.filter((x) => x !== id); }
+}
+/** Waits for a picture that was already being made when the page was opened. */
+async function awaitLook(o) {
+  const uid = S.uid, from = new Date(o.look_started).getTime();
+  if (S.dressing.includes(o.id)) return;
+  S.dressing.push(o.id);
+  S.lookAt[o.id] = Math.min(from, Date.now());
+  refresh();
+  while (Date.now() - from < 4 * 60_000) {
+    await new Promise((r) => setTimeout(r, 4000));
+    if (S.uid !== uid) return;
+    const row = await attempt(async () => ok(await sb.from("outfits").select("*").eq("id", o.id).maybeSingle()));
+    if (row === undefined) continue;                                // offline, so ask again shortly
+    if (row?.look_started) continue;
+    if (row) {
+      const links = await photoUrls(lookFiles(uid, [row])).catch(() => ({}));
+      if (S.uid !== uid) return;
+      Object.assign(o, row);
+      Object.assign(S.urls, links);
+      toast(hasLook(S, o) ? `"${o.title}" is ready to see on a model.` : `The picture of "${o.title}" didn't work. Please try again.`);
+    }
+    break;
+  }
+  S.dressing = S.dressing.filter((x) => x !== o.id);
+  refresh();
+  void loadAccount();
+}
 /** Makes the picture of an outfit on a dummy model. People can keep using the app meanwhile. */
-async function dress(id, again) {
+async function dress(id, again, note = "") {
   const uid = S.uid, o = find("outfits", id);
   if (S.dressing.includes(id)) return;
   S.dressing.push(id);
+  S.lookAt[id] = Date.now();
   refresh();
+  let running = false;
   try {
     const images = await Promise.all(pieces(S, o).map(async (i) => ({ item_id: i.id, jpeg: await cutOut(S.urls[i.photo_id], i.box) })));
-    const { look_items } = await run("try-on", { outfit_id: id, images, again });
+    const { look_items } = await run("try-on", { outfit_id: id, images, again, note });
     if (S.uid !== uid) return;
+    learn("look", Date.now() - S.lookAt[id]);
+    if (note) S.feedback = ok(await sb.from("outfit_feedback").select("*").order("created_at", { ascending: false }).limit(200));
     const links = await photoUrls(lookFiles(uid, [{ id, look_items }]));
     if (S.uid !== uid) return;
     o.look_items = look_items;
     Object.assign(S.urls, links);
     if (!hasLook(S, o)) return;                                    // an item was swapped meanwhile
-    if (["home", "results", "saved", "combos"].includes(S.screen) && !$("#modal-root").innerHTML) modal(modals.look(S, o));
+    if (["home", "results", "saved", "combos", "firstLook"].includes(S.screen) && !$("#modal-root").innerHTML) modal(modals.look(S, o));
     else toast(`"${o.title}" is ready to see on a model.`);
   } catch (e) {
     if (S.uid === uid) {
       console.error(e);
-      if (e.code === "look_limit") { if (S.account) S.account.quota = e.quota; modal(modals.limit(S, e.quota)); } else toast(explain(e));
+      if (e.code === "look_limit") { if (S.account) S.account.quota = e.quota; modal(modals.limit(S, e.quota)); } else if (e.code === "look_running") running = true;
+      else toast(explain(e));
     }
   } finally {
-    if (S.uid === uid) { S.dressing = S.dressing.filter((x) => x !== id); refresh(); void loadAccount(); }
+    if (S.uid === uid) { S.dressing = S.dressing.filter((x) => x !== id); refresh(); void loadAccount(); if (running) void awaitLook({ ...o, look_started: new Date().toISOString() }); }
   }
 }
 
 function readProfile() {
   const age = $("#age").value ? Number($("#age").value) : null;
-  const v = { name: $("#name").value.trim(), age, gender: $("#gender").value, height_cm: Number($("#height").value) || null, build: $("#build").value, city: $("#city").value.trim() };
+  const v = { name: $("#name").value.trim(), age, gender: document.querySelector("[name=gender]:checked")?.value ?? "", height_cm: Number($("#height").value) || null, build: $("#build").value, city: $("#city").value.trim() };
   if (!v.name) { $("#name").focus(); throw new Error("Please add your name."); }
-  if (!v.gender) { $("#gender").focus(); throw new Error("Please choose your gender to continue."); }
+  if (!v.gender) { $("[name=gender]").focus(); throw new Error("Please choose Women or Men to continue."); }
   if (age !== null && !(Number.isInteger(age) && age >= 13 && age <= 100)) throw new Error("Age must be between 13 and 100.");
   return v;
 }
@@ -363,7 +420,7 @@ const actions = {
   forgot: () => modal(modals.forgot(S)),
   back: () => { S.step--; go("onboarding"); },
   next: async () => {
-    if (S.step === 1) await saveProfile(readProfile());
+    if (S.step === 1 && $("#name")) await saveProfile(readProfile());
     if (S.step === 2) await saveProfile({ colours: S.profile.colours, styles: S.profile.styles, avoid: S.profile.avoid });
     if (S.step === 3) return go("closet");
     S.step++;
@@ -371,6 +428,16 @@ const actions = {
   },
   "more-photos": () => { S.step = 3; go("onboarding"); },
   celebrate: async () => { await saveProfile({ onboarded: true }); go("celebration"); },
+  "first-look": async () => {
+    if (!S.outfits.some((o) => o.id === S.first)) {
+      const planned = S.outfits.find((o) => o.kind === "plan" && o.for_date >= iso() && o.feedback !== "down" && wearable(S, o) && pieces(S, o).length);
+      const o = planned ?? await style.first() ?? S.outfits.find((x) => x.feedback !== "down" && pieces(S, x).length);
+      if (!o) { toast("We need a few more clothes for that. Add another photo or two."); return go("add"); }
+      S.first = o.id;
+    }
+    go("firstLook");
+    if (!S.profile.first_look_seen) await saveProfile({ first_look_seen: true });
+  },
   "plan-days": () => suggest("plan", ""),
   "style-plans": () => {
     const v = $("#plans").value.trim();
@@ -487,14 +554,36 @@ const clicks = {
   different: async (v) => { await change("items", v, { possible_duplicate_of: null }); nextDouble("Kept as two items."); },
   unmatch: async (v) => { await change("items", v, { duplicate_of: null }); closeModal(); render(); toast("Separated into two items."); },
   up: async (v) => { const o = find("outfits", v), on = o.feedback !== "up"; await change("outfits", v, { feedback: on ? "up" : null, feedback_note: null }); render(); showing(v); if (on) toast("Great choice. Noted."); },
-  down: (v) => modal(modals.down(find("outfits", v))),
+  down: (v) => modal(modals.down(S, find("outfits", v)), true),
+  swapPick: (_, b) => b.setAttribute("aria-pressed", b.classList.toggle("active")),
   reason: (_, b) => { const on = b.classList.toggle("active"); b.setAttribute("aria-pressed", on); },
   sendDown: async (v) => {
-    const why = [...document.querySelectorAll("[data-reason].active")].map((b) => b.dataset.reason).concat($("#why").value.trim()).filter(Boolean).join("; ");
-    await change("outfits", v, { feedback: "down", feedback_note: why.slice(0, 300) });
+    const said = answers(), o = find("outfits", v);
+    await change("outfits", v, { feedback: "down", feedback_note: [...said.reasons, said.note].filter(Boolean).join("; ").slice(0, 300) });
+    S.feedback.unshift(ok(await sb.from("outfit_feedback").insert({ outfit_id: v, kind: "skip", item_ids: o.item_ids, replaced: said.replace, reasons: said.reasons, note: said.note }).select().single()));
     closeModal();
+    S.screen === "firstLook" ? go("home") : render();
+    toast("Hidden. We'll use what you told us for the next ones.");
+  },
+  revise: async (v) => {
+    const said = answers();
+    if (!said.reasons.length && !said.note && !said.replace.length) return toast("Tap a piece or a choice, or type what you'd like changed.");
+    void revise(v, said);
+  },
+  unrevise: async (v) => {
+    const { before } = S.revised;
+    await change("outfits", v, before);
+    S.revised = null;
     render();
-    toast("Got it, we'll learn your vibe.");
+    showing(v);
+  },
+  forget: async (v) => {
+    ok(await sb.from("outfit_feedback").delete().in("id", v.split(",")));
+    S.feedback = S.feedback.filter((f) => !v.split(",").includes(f.id));
+    // Only this row goes, so nothing half typed in the profile above it is lost.
+    const row = $(`[data-forget="${v}"]`)?.closest("li");
+    row?.remove();
+    toast("Forgotten.");
   },
   save: async (v) => { const o = await change("outfits", v, { saved: !find("outfits", v).saved }); render(); showing(v); toast(o.saved ? "Outfit saved." : "Removed from saved."); },
   wear: async (v) => {
@@ -507,7 +596,7 @@ const clicks = {
     void dress(v);
     toast("Making your picture. It will appear on the outfit's card.");
   },
-  relook: (v) => { closeModal(); void dress(v, true); },
+  relook: (v) => { const note = $("#look-note")?.value.trim() ?? ""; closeModal(); void dress(v, true, note); },
   swap: (v) => modal(modals.swap(S, find("outfits", v))),
   swapOut: (v, b) => modal(modals.swapIn(S, find("outfits", b.dataset.outfit), find("items", v))),
   swapIn: async (v, b) => {
@@ -636,5 +725,5 @@ document.addEventListener("visibilitychange", () => {
   attempt(async () => { S.urls = await allUrls(S.uid, S); linksAt = Date.now(); refresh(); });
 });
 // Keeps "time left" counting down without redrawing the page.
-setInterval(() => { for (const el of document.querySelectorAll(".eta")) { const t = eta(S); if (el.textContent !== t) el.textContent = t; } }, 1000);
+setInterval(() => { for (const el of document.querySelectorAll("[data-eta]")) { const t = el.dataset.eta === "photos" ? eta(S) : lookEta(S, el.dataset.eta); if (el.textContent !== t) el.textContent = t; } }, 1000);
 start();

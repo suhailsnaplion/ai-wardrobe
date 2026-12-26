@@ -1,5 +1,5 @@
 // Asks OpenAI for outfits from the user's own catalogue, then checks each one is real and wearable.
-import { askOpenAI, claim, list, maybe, obj, ok, Problem, serve, str } from "../_shared/common.ts";
+import { askOpenAI, claim, type Ctx, later, lessons, list, maybe, obj, ok, Problem, serve, str } from "../_shared/common.ts";
 // The same dressing rules the website uses, so both always agree.
 import { clash, combine, covers, describe, looks, nameOf, readAll, spread, stylesOf, suitsExtra, unwanted } from "../../../docs/js/engine.js";
 
@@ -38,6 +38,7 @@ const INSTRUCTIONS = `You are a practical, warm personal stylist. Build outfits 
   ethnic wear. Never use the same accessory in two outfits.
 - Every outfit must be a different combination. People repeat the same few outfits, so spread your choices across the
   wardrobe, favour fresh pairings, and avoid items and pairings worn recently.
+- What the owner has told us about past outfits matters more than your own taste. Follow it, the newest first.
 - Suit the weather, season, place and occasion. Lean towards the owner's preferred colours and styles, and learn from
   outfits they disliked.
 - Never use an accessory the owner has asked to skip, everywhere or in the styles they name, and never suggest one as the
@@ -75,7 +76,106 @@ export function problemWith(nums: number[], items: Item[], used: Set<string>, kn
 const clothesOf = (nums: number[], known: ReturnType<typeof readAll>) => keyOf(nums.filter((n) => known[n - 1]?.slot !== "extra"));
 const keyOf = (nums: number[]) => [...nums].sort((a, b) => a - b).join(",");
 
-serve(async ({ admin, userId, body }) => {
+type Skip = { what: string; styles: string[] };
+/** Someone's clothes, numbered for the stylist, with what the dressing rules make of each one. */
+async function closet({ admin, userId }: Ctx) {
+  const items = (ok(await admin.from("items")
+    .select("id, photo_id, title, description, category, type, colour, pattern, fabric, season, occasion, tags, hidden_note, unsure_fields")
+    .eq("user_id", userId).eq("waiting", false).is("duplicate_of", null).order("created_at").limit(400)) ?? []) as Item[];
+  if (items.length < 2) throw new Problem("Add a few more clothes first, then we can build outfits.");
+  const known = readAll(items), number = new Map(items.map((i, n) => [i.id, n + 1]));
+  return {
+    items, known, nums: (ids: string[]) => ids.map((i) => number.get(i)).filter(Boolean) as number[],
+    text: `Wardrobe:\n${items.map(({ id: _, photo_id: __, ...i }, n) => JSON.stringify({ number: n + 1, wear_as: known[n].sort || undefined, ...i })).join("\n")}`,
+  };
+}
+// deno-lint-ignore no-explicit-any
+const about = (profile: any) => [
+  `Today: ${new Date().toISOString().slice(0, 10)}. Place: ${profile?.city || "not given"}.`,
+  `Prefers colours: ${profile?.colours.join(", ") || "any"}. Styles: ${profile?.styles.join(", ") || "any"}.`,
+  `Gender: ${cut(profile?.gender, 40) || "not given"}. Build: ${cut(profile?.build, 20) || "not given"}. Height: ${profile?.height_cm ? `${profile.height_cm} cm` : "not given"}.`,
+  `Accessories to skip: ${((profile?.avoid ?? []) as Skip[]).map((a) => `${cut(a.what, 30)} (${a.styles?.length ? `in ${a.styles.join(", ")} outfits` : "always"})`).join("; ") || "none"}.`,
+];
+const PERSON = "city, colours, styles, gender, height_cm, build, avoid";
+const heard = (said: string[]) => `What they have told us about past outfits, newest first: ${said.length ? said.map((x) => `"${x}"`).join("; ") : "nothing yet"}`;
+
+const REVISE = `${INSTRUCTIONS}
+
+Now you are changing one outfit its owner wasn't happy with.
+- Do what they ask. Keep the pieces they didn't complain about, unless the change needs them to go too.
+- Never keep a piece listed under "Pieces to replace".
+- Use only the wardrobe. If they want something they don't own, choose the closest thing they do own and say so in reply.
+- asked_for_it: true only when the owner themselves asked for a pairing the rules above forbid. Their wish then wins.
+- reply: one or two warm, plain sentences to the owner on what you changed and why. No item numbers.
+- wear: how to wear it if they asked for something like tucked in or sleeves rolled, in a few words. Otherwise null.
+- learned: 0 to 3 short lasting preferences this feedback shows, each a plain statement such as "Prefers flats to heels". Only
+  what they said or clearly meant. Nothing about their body, and nothing that only fits this one outfit.`;
+const revised = obj({ outfit: obj({ title: str, reason: str, occasion: str, item_numbers: numbers }), asked_for_it: { type: "boolean" }, reply: str, wear: maybe("string"), learned: list(str) });
+type Revised = { outfit: Omit<Outfit, "day">; asked_for_it: boolean; reply: string; wear: string | null; learned: string[] };
+
+/** Restyles one outfit from what its owner said about it, and remembers what that says about their taste. */
+async function revise(ctx: Ctx) {
+  const { admin, userId, body } = ctx, id = String(body.outfit_id ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Problem("Which outfit?");
+  const said = (Array.isArray(body.reasons) ? body.reasons : []).slice(0, 14).map((x) => cut(x, 40)).filter(Boolean), note = cut(body.note, 400);
+  const outfit = ok(await admin.from("outfits").select("*").eq("id", id).eq("user_id", userId).maybeSingle());
+  if (!outfit) throw new Problem("That outfit no longer exists.", 404);
+  const replace = (Array.isArray(body.replace) ? body.replace.map(String) : []).filter((x) => outfit.item_ids.includes(x));
+  if (!said.length && !note && !replace.length) throw new Problem("Tell us what you'd like to change first.");
+  const [{ items, known, nums, text }, profile, past] = await Promise.all([
+    closet(ctx), admin.from("profiles").select(PERSON).eq("id", userId).single().then(ok), lessons(admin, userId),
+  ]);
+  const usage = await claim(admin, userId, "style");
+  const now = nums(outfit.item_ids), out = nums(replace), avoid = (profile?.avoid ?? []) as Skip[];
+  const ask = [
+    `The outfit now: ${JSON.stringify({ title: outfit.title, occasion: outfit.occasion, for: outfit.request || undefined, on: outfit.for_date || undefined, items: now })}`,
+    `Pieces to replace: ${out.length ? out.join(", ") : "none named"}`,
+    `What they said: ${said.length ? said.join("; ") : "nothing chosen"}`,
+    `In their own words: ${note ? JSON.stringify(note) : "nothing"}`,
+    ...about(profile), heard(past), text,
+  ].join("\n");
+  let why = "", answer: Revised | null = null;
+  for (let round = 0; round < 2; round++) {
+    const a = await askOpenAI<Revised>(admin, usage, {
+      name: "revised_outfit", schema: revised, instructions: REVISE,
+      content: [{ type: "input_text", text: ask + (why ? `\n\nYour last answer ${why}. Give a different one.` : "") }],
+    });
+    const styles = stylesOf(a.outfit.item_numbers.map((n) => items[n - 1]).filter(Boolean), [a.outfit.occasion]);
+    a.outfit.item_numbers = a.outfit.item_numbers.filter((n) => !items[n - 1] || !unwanted(items[n - 1], styles, avoid));
+    const list = a.outfit.item_numbers, broken = problemWith(list, items, new Set(), known);
+    why = list.some((n) => out.includes(n)) ? "kept a piece they wanted replaced"
+      : keyOf(list) === keyOf(now) && !a.wear ? "is the same outfit as before"
+      : broken && !(a.asked_for_it && broken.endsWith("wear together")) ? broken : "";
+    answer = a;
+    if (!why) break;
+  }
+  let pick = answer!.outfit.item_numbers;
+  if (why) {      // the nearest outfit our own rules can make without the pieces they turned down
+    const near = combine(items, { build: profile?.build ?? "" }).filter((c) => !nums(c.ids).some((n) => out.includes(n)) && clothesOf(nums(c.ids), known) !== clothesOf(now, known))
+      .map((c) => ({ c, same: nums(c.ids).filter((n) => now.includes(n)).length })).sort((a, b) => b.same - a.same || b.c.score - a.c.score)[0];
+    if (!out.length || !near) throw new Problem("We couldn't find a better version in your wardrobe. Try asking for something else, or add more clothes.", 422);
+    pick = nums(near.c.ids);
+    Object.assign(answer!, { reply: "We swapped that for the closest match in your wardrobe.", wear: null });
+    Object.assign(answer!.outfit, { title: nameOf(near.c), reason: describe(near.c) });
+  }
+  const { outfit: made, reply, wear, learned } = answer!, item_ids = pick.map((n) => items[n - 1].id);
+  const lasting = [...new Set(learned.map((x) => cut(x, 140)).filter(Boolean))].slice(0, 3);
+  const row = ok(await admin.from("outfits").update({
+    item_ids, title: cut(made.title, 60) || outfit.title, reason: cut(made.reason, 500) || outfit.reason, wear: cut(wear, 300),
+    feedback: null, feedback_note: null, revised_at: new Date().toISOString(),
+    // A new way of wearing the same clothes still needs a new picture.
+    ...(wear ? { look_items: null } : {}),
+  }).eq("id", id).eq("user_id", userId).select().single());
+  const kept = ok(await admin.from("outfit_feedback").insert({
+    user_id: userId, outfit_id: id, kind: "change", item_ids: outfit.item_ids, replaced: replace, revised_ids: item_ids, reasons: said, note, learned: lasting,
+  }).select().single());
+  return { outfit: row, reply: cut(reply, 400), feedback: kept };
+}
+
+serve((ctx) => ctx.body.kind === "revise" ? later(revise(ctx)) : later(suggest(ctx)));
+
+async function suggest(ctx: Ctx) {
+  const { admin, userId, body } = ctx;
   const kind = body.kind === "plan" ? "plan" : "occasion";
   const request = cut(body.request, 500);
   if (kind === "occasion" && !request) throw new Problem("Tell us what the outfit is for.");
@@ -84,26 +184,19 @@ serve(async ({ admin, userId, body }) => {
     .map((d) => ({ date: d.date as string, weather: cut(d.weather, 80) || "unknown" }));
   if (kind === "plan" && days.length !== 3) throw new Problem("The three days to plan are missing.");
 
-  const items = (ok(await admin.from("items")
-    .select("id, photo_id, title, description, category, type, colour, pattern, fabric, season, occasion, tags, hidden_note, unsure_fields")
-    .eq("user_id", userId).eq("waiting", false).is("duplicate_of", null).order("created_at").limit(400)) ?? []) as Item[];
-  if (items.length < 2) throw new Problem("Add a few more clothes first, then we can build outfits.");
-
+  const { items, known, nums, text: wardrobe } = await closet(ctx);
   const since = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10);
-  const [profile, wears, disliked, recent] = await Promise.all([
-    admin.from("profiles").select("city, colours, styles, gender, height_cm, build, avoid").eq("id", userId).single().then(ok),
+  const [profile, wears, disliked, recent, past] = await Promise.all([
+    admin.from("profiles").select(PERSON).eq("id", userId).single().then(ok),
     admin.from("wears").select("item_ids, worn_on").eq("user_id", userId).gte("worn_on", since).limit(30).then(ok),
     admin.from("outfits").select("title, item_ids, feedback_note").eq("user_id", userId).eq("feedback", "down")
       .order("created_at", { ascending: false }).limit(10).then(ok),
     admin.from("outfits").select("item_ids").eq("user_id", userId).neq("kind", "combo").order("created_at", { ascending: false }).limit(12).then(ok),
+    lessons(admin, userId),
   ]);
   const usage = await claim(admin, userId, "suggest");
 
-  const known = readAll(items);
-  const number = new Map(items.map((i, n) => [i.id, n + 1]));
-  const nums = (ids: string[]) => ids.map((i) => number.get(i)).filter(Boolean);
   const want = kind === "plan" ? 6 : 5;
-  type Skip = { what: string; styles: string[] };
   const avoid = (profile?.avoid ?? []) as Skip[];
   /** The accessories in an outfit that its owner has asked to leave out. */
   const skipped = (o: Outfit) => {
@@ -116,14 +209,12 @@ serve(async ({ admin, userId, body }) => {
     : `Suggest 5 outfits for this occasion, with day null: "${request}"\n` + (days[0] ? `Weather: ${days[0].weather} on ${days[0].date}.` : "");
   const text = [
     task,
-    `Today: ${new Date().toISOString().slice(0, 10)}. Place: ${profile?.city || "not given"}.`,
-    `Prefers colours: ${profile?.colours.join(", ") || "any"}. Styles: ${profile?.styles.join(", ") || "any"}.`,
-    `Gender: ${cut(profile?.gender, 40) || "not given"}. Build: ${cut(profile?.build, 20) || "not given"}. Height: ${profile?.height_cm ? `${profile.height_cm} cm` : "not given"}.`,
-    `Accessories to skip: ${avoid.map((a) => `${cut(a.what, 30)} (${a.styles?.length ? `in ${a.styles.join(", ")} outfits` : "always"})`).join("; ") || "none"}.`,
+    ...about(profile),
     `Worn in the last two weeks: ${JSON.stringify(wears?.map((w) => ({ on: w.worn_on, items: nums(w.item_ids) })))}`,
     `Suggested recently, so avoid repeating: ${JSON.stringify(recent?.map((o) => nums(o.item_ids)))}`,
     `Disliked: ${JSON.stringify(disliked?.map((o) => ({ items: nums(o.item_ids), why: o.feedback_note })))}`,
-    `Wardrobe:\n${items.map(({ id: _, photo_id: __, ...i }, n) => JSON.stringify({ number: n + 1, wear_as: known[n].sort || undefined, ...i })).join("\n")}`,
+    heard(past),
+    wardrobe,
   ].join("\n");
 
   const good: Outfit[] = [], used = new Set<string>(), daysDone = new Set<number>();
@@ -199,4 +290,4 @@ serve(async ({ admin, userId, body }) => {
     }).eq("id", userId));
   }
   return { outfits: saved, note: good.length < want ? note || `Your wardrobe makes ${good.length} complete ${good.length === 1 ? "outfit" : "outfits"} for now.` : null };
-});
+}

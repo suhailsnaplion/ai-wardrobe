@@ -530,6 +530,22 @@ export function finish(combo, items, avoid = [], { vary = true } = {}) {
   return picks.map((x) => x.id);
 }
 
+/** What someone's feedback says about their taste, worked out from facts: pieces they swapped out, and how dressed up they like to be. */
+export function tasteOf(feedback, liked = []) {
+  const swapped = new Map(), loved = new Map(), said = (r) => feedback.filter((f) => f.reasons.includes(r)).length;
+  for (const f of feedback) for (const id of f.replaced ?? []) swapped.set(id, (swapped.get(id) ?? 0) + 1);
+  for (const ids of liked) for (const id of ids) loved.set(id, (loved.get(id) ?? 0) + 1);
+  return { swapped, loved, dress: Math.max(-3, Math.min(3, said("Too casual") - said("Too formal"))), calm: Math.max(-3, Math.min(3, said("Softer colours") - said("Bolder colours"))), clash: Math.min(3, said("Colours don't match")) };
+}
+/** Moves outfits up or down to suit that taste. The dressing rules still decide what can be worn at all. */
+export function suitTaste(combos, taste) {
+  const lift = (c) => {
+    const swaps = c.parts.reduce((a, x) => a + Math.min(3, taste.swapped.get(x.id) ?? 0), 0), loves = c.parts.reduce((a, x) => a + Math.min(2, taste.loved.get(x.id) ?? 0), 0);
+    return Math.min(4, loves) - Math.min(16, swaps * 5) + taste.dress * (c.formal - 2.8) * 2 - taste.calm * (c.loud ? 2 : -.5) - (c.colour < .4 ? taste.clash * 3 : 0);
+  };
+  return combos.map((c) => ({ ...c, score: Math.max(5, Math.min(98, Math.round(c.score + lift(c)))) })).sort((a, b) => b.score - a.score || (a.key < b.key ? -1 : 1));
+}
+
 /** Puts the best first, but spreads the clothes out so the first page isn't the same trousers twelve times. */
 export function spread(combos, count, { liked = [], disliked = [] } = {}) {
   const used = new Map(), left = combos.slice(0, 1500), out = [];

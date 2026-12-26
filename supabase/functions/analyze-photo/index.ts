@@ -1,6 +1,6 @@
 // Turns one uploaded photo into catalogue items. All the judgement comes from OpenAI.
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
-import { askOpenAI, claim, list, maybe, obj, ok, Problem, serve, str } from "../_shared/common.ts";
+import { Problem, askOpenAI, claim, later, list, maybe, obj, ok, serve, str, type Ctx } from "../_shared/common.ts";
 
 const CATEGORIES = ["Shirts and Tops", "Bottoms", "Jackets", "Shoes", "Accessories", "Ethnic Wear", "Other"];
 const SEASONS = ["Summer", "Monsoon", "Autumn", "Winter", "Spring"];
@@ -62,15 +62,36 @@ function fractions(b: Box, w: number, h: number) {
 }
 const cut = (s: unknown, n: number) => String(s ?? "").trim().slice(0, n);
 
-serve(async ({ admin, userId, body }) => {
-  const id = String(body.photo_id ?? "");
+const staleTime = () => new Date(Date.now() - 4 * 60_000).toISOString();
+
+/** Reads someone's waiting photos one after another on the server, so nobody has to keep the page open. */
+async function queue(ctx: Ctx) {
+  const { admin, userId } = ctx, mine = () => admin.from("photos").select("id").eq("user_id", userId);
+  const going = ok(await mine().eq("status", "analysing").gte("started_at", staleTime()).limit(1));
+  if (going?.length) return { reading: true };              // that one starts the next when it's done
+  const next = ok(await mine().or(`status.eq.uploaded,and(status.eq.analysing,started_at.lt.${staleTime()})`).order("created_at").limit(1));
+  if (!next?.length) return { reading: false };
+  void later((async () => {
+    try { await read(ctx, next[0].id); } catch (e) {
+      if (!(e instanceof Problem)) console.error(e);
+      // Once today's limit is reached, the rest would only fail one by one.
+      if (e instanceof Problem && e.status === 429) await admin.from("photos").update({ status: "failed", error: e.message }).eq("user_id", userId).eq("status", "uploaded");
+    }
+    await ctx.again({ task: "queue" });
+  })()).catch((e) => console.error(e));
+  return { reading: true };
+}
+
+serve((ctx) => ctx.body.task === "queue" ? queue(ctx) : later(read(ctx, String(ctx.body.photo_id ?? ""))));
+
+async function read({ admin, userId }: Ctx, id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Problem("Which photo?");
   const photo = ok(await admin.from("photos").select("*").eq("id", id).eq("user_id", userId).maybeSingle());
   if (!photo) throw new Problem("That photo no longer exists.", 404);
   if (photo.status === "done") return { items: 0, already: true };      // never pay twice
 
   // Take the job. A job left hanging for 4 minutes can be taken again.
-  const stale = new Date(Date.now() - 4 * 60_000).toISOString();
+  const stale = staleTime();
   const taken = ok(await admin.from("photos")
     .update({ status: "analysing", started_at: new Date().toISOString(), error: null })
     .eq("id", id).eq("user_id", userId)
@@ -128,4 +149,4 @@ serve(async ({ admin, userId, body }) => {
     await admin.from("photos").update({ status: "failed", error: message }).eq("id", id).eq("user_id", userId);
     throw e;
   }
-});
+}

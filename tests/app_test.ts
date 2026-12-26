@@ -427,6 +427,63 @@ test("cleaned-up pictures stay private and go when their item goes", async () =>
   assertEquals((await u.sb.from("cutouts").select("*")).data, []);
 });
 
+const until = async (done: () => Promise<boolean>) => { for (let i = 0; i < 80; i++) { if (await done()) return; await new Promise((r) => setTimeout(r, 25)); } throw new Error("never finished"); };
+
+test("photos are read one after another by the server, with nobody waiting", async () => {
+  const u = await user();
+  let now = 0, most = 0;
+  s.ai.answer = async () => { most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 40)); now--; return { people: [], items: [found()] }; };
+  for (let i = 0; i < 3; i++) await u.photo();
+  const status = async () => (await u.sb.from("photos").select("status")).data!.map((p) => p.status);
+  assertEquals(await u.call("analyze-photo", { task: "queue" }), { reading: true });       // answers at once
+  assertEquals(await u.call("analyze-photo", { task: "queue" }), { reading: true });       // asking twice changes nothing
+  await until(async () => (await status()).every((x) => x === "done"));
+  assertEquals([most, (await u.items()).length], [1, 3]);
+  assertEquals(await u.call("analyze-photo", { task: "queue" }), { reading: false });
+  // One that can't be read doesn't hold up the next.
+  let first = true;
+  s.ai.answer = () => { if (first) { first = false; return new Response("{}", { status: 500 }); } return { people: [], items: [found()] }; };
+  await u.photo(); await u.photo();
+  await u.call("analyze-photo", { task: "queue" });
+  await until(async () => (await status()).every((x) => ["done", "failed"].includes(x)));
+  assertEquals((await status()).filter((x) => x === "failed").length, 1);
+});
+
+test("an outfit is restyled from its owner's words, and that is remembered", async () => {
+  const u = await user(), other = await user();
+  s.ai.answer = () => ({ people: [], items: [found(), found({ title: "White linen shirt", colour: "White" }), ...look().slice(1), found({ title: "Grey trousers", category: "Bottoms", type: "Trousers", colour: "Grey" })] });
+  await u.call("analyze-photo", { photo_id: await u.photo() });
+  const items = await u.items(), id = (t: string) => items.find((i) => i.title.startsWith(t)).id, at = (t: string) => items.findIndex((i) => i.title.startsWith(t)) + 1;
+  const low = items.find((i) => i.category === "Bottoms" && !i.title.startsWith("Grey")), shoes = items.find((i) => i.category === "Shoes"), n = (i: any) => items.indexOf(i) + 1;
+  const o = (await u.sb.from("outfits").insert({ batch: crypto.randomUUID(), kind: "plan", title: "Old", reason: "Old.", item_ids: [id("Navy"), low.id, shoes.id], feedback: "down" }).select().single()).data!;
+  const ask = { kind: "revise", outfit_id: o.id, replace: [id("Navy")], reasons: ["Softer colours"], note: "Tuck the shirt in" };
+  await assertRejects(() => other.call("suggest", ask), Error, "no longer exists");
+  await assertRejects(() => u.call("suggest", { kind: "revise", outfit_id: o.id }), Error, "Tell us what");
+  let tries = 0;
+  s.ai.answer = () => ({ outfit: { title: "Lighter", reason: "Softer.", occasion: "Casual", item_numbers: [tries++ ? at("White") : at("Navy"), n(low), n(shoes)] }, asked_for_it: false, reply: "Swapped in your white shirt.", wear: "shirt tucked in", learned: ["Prefers lighter tops"] });
+  const r = await u.call("suggest", ask);
+  assertEquals([tries, r.outfit.item_ids, r.outfit.feedback, r.outfit.wear], [2, [id("White"), low.id, shoes.id], null, "shirt tucked in"]);
+  assert(JSON.stringify(s.ai.requests.at(-1).input).includes("kept a piece they wanted replaced"));
+  // Next suggestions, notes and pictures all hear about it.
+  s.ai.answer = () => outfits([at("White"), n(low), n(shoes)]);
+  await u.call("suggest", { kind: "occasion", request: "Lunch", days });
+  assert(JSON.stringify(s.ai.requests.at(-1).input).includes("Prefers lighter tops"));
+  s.ai.answer = () => btoa("jpeg");
+  const images = r.outfit.item_ids.map((item_id: string) => ({ item_id, jpeg: "/9j/AAAA" }));
+  await u.call("try-on", { outfit_id: o.id, images });
+  assert(s.ai.requests.at(-1).prompt.includes("shirt tucked in") && s.ai.requests.at(-1).prompt.includes("Prefers lighter tops"));
+  await u.call("try-on", { outfit_id: o.id, images, again: true, note: "Roll the sleeves" });
+  assert(s.ai.requests.at(-1).prompt.includes("Roll the sleeves"));
+  const row = (await u.sb.from("outfits").select("*").eq("id", o.id).single()).data!;
+  assertEquals([row.wear, row.look_started, row.look_items], ["Roll the sleeves", null, row.item_ids]);
+  assertEquals((await u.sb.from("outfit_feedback").select("*")).data!.length, 2);
+  assertEquals((await other.sb.from("outfit_feedback").select("*")).data, []);
+  assert((await other.sb.from("outfit_feedback").insert({ user_id: u.id, note: "x" })).error);
+  // A picture already on its way isn't paid for twice.
+  await u.sb.from("outfits").update({ look_started: new Date().toISOString() }).eq("id", o.id);
+  await assertRejects(() => u.call("try-on", { outfit_id: o.id, images, again: true }), Error, "already being made");
+});
+
 test("nothing shown to users names the AI provider", async () => {
   for (const f of ["index.html", "js/app.js", "js/views.js", "js/api.js", "js/config.js", "js/style.js", "js/engine.js", "js/garments.js", "js/links.js", "js/cutout-worker.js"]) {
     assert(!/open ?ai|gpt/i.test(await Deno.readTextFile(new URL("../docs/" + f, import.meta.url))), f);

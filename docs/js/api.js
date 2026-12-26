@@ -1,6 +1,6 @@
 // Everything that talks to Supabase or the weather service.
-import { SITE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js?v=20261226a";
-import { tagLink } from "./links.js?v=20261226a";
+import { SITE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config.js?v=20261226b";
+import { tagLink } from "./links.js?v=20261226b";
 
 export const ready = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
@@ -45,7 +45,7 @@ export const useTag = (tag) => { amazonTag = tag || ""; };
 export const shopLink = (url) => tagLink(url, amazonTag);
 
 export async function loadAll(uid) {
-  const [profile, photos, items, outfits, combos, wishlist, cutouts, products, report] = await Promise.all([
+  const [profile, photos, items, outfits, combos, wishlist, cutouts, products, report, feedback] = await Promise.all([
     sb.from("profiles").select("*").eq("id", uid).single().then(ok),
     sb.from("photos").select("*").order("created_at").then(ok),
     sb.from("items").select("*").order("created_at").then(ok),
@@ -55,8 +55,9 @@ export async function loadAll(uid) {
     sb.from("cutouts").select("*").then(ok),
     sb.from("products").select("*").order("created_at", { ascending: false }).limit(200).then(ok),
     sb.from("gap_reports").select("*").maybeSingle().then(ok),
+    sb.from("outfit_feedback").select("*").order("created_at", { ascending: false }).limit(200).then(ok),
   ]);
-  const S = { profile, photos, items, outfits: [...outfits, ...combos], wishlist, cutouts: Object.fromEntries(cutouts.map((c) => [c.item_id, c])), products, report };
+  const S = { profile, photos, items, outfits: [...outfits, ...combos], wishlist, cutouts: Object.fromEntries(cutouts.map((c) => [c.item_id, c])), products, report, feedback };
   return { ...S, urls: await allUrls(uid, S) };
 }
 /** Temporary links for every picture someone has. */

@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { accessoryKind, stylesOf, unwanted, clash, readAll, colourMatch, coloursIn, combine, describe, finish, lookOf, looks, nameOf, priority, read, similar, spread, verdict, worth, stock } from "../docs/js/engine.js";
+import { accessoryKind, stylesOf, unwanted, clash, readAll, colourMatch, coloursIn, combine, describe, finish, lookOf, looks, nameOf, priority, read, similar, spread, suitTaste, tasteOf, verdict, worth, stock } from "../docs/js/engine.js";
 
 let n = 0;
 const it = (category: string, type: string, colour: string, over = {}) => ({ id: `i${++n}`, category, type, title: `${colour} ${type}`, colour, pattern: "Plain", fabric: "", season: [], occasion: [], tags: [], ...over });
@@ -154,4 +154,15 @@ Deno.test("the same accessory doesn't turn up in every outfit", () => {
   assert(list.length >= 15);
   for (const x of [ring, watch, bag]) { const n = list.filter((c) => finish(c, clothes).includes(x.id)).length / list.length; assert(n > 0 && n < .6, `${x.title}: ${n}`); }
   assertEquals(finish(list[0], clothes), finish(list[0], clothes));
+});
+
+Deno.test("feedback moves later outfits, but never past the dressing rules", () => {
+  const base = combine(all), of = (list: any[], id: string) => list.filter((c: any) => c.ids.includes(id)).reduce((a: number, c: any) => a + c.score, 0);
+  const said = (over: any) => ({ reasons: [], replaced: [], ...over });
+  const swapped = suitTaste(base, tasteOf([said({ replaced: [jeans.id] }), said({ replaced: [jeans.id] })]));
+  assert(of(swapped, jeans.id) < of(base, jeans.id));
+  assertEquals(new Set(swapped.map((c: any) => c.key)), new Set(base.map((c: any) => c.key)));
+  const relaxed = suitTaste(base, tasteOf([said({ reasons: ["Too formal"] }), said({ reasons: ["Too formal"] })]));
+  assert(of(relaxed, tux.id) < of(base, tux.id));
+  assertEquals(suitTaste(base, tasteOf([])).map((c: any) => c.score), base.map((c: any) => c.score));
 });
